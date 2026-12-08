@@ -32,7 +32,7 @@
 }
 
 .bottomNav svg { width: 22px; height: 22px; }
-.bottomNav button[aria-current] { background: var(--green); color: #fff; }
+.bottomNav button[aria-current] { background: var(--brand); color: var(--ink); }
 .bottomNav button:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
 
 .settings {

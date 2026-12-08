@@ -95,6 +95,7 @@
 .operatorShell .nav,
 .operatorShell .mobileNav { display: none; }
 .operatorShell { --operator-nav-height: calc(64px + env(safe-area-inset-bottom, 0px)); }
+.operatorShell .header { border-bottom: 3px solid var(--brand); }
 .operatorShell .main { max-width: 760px; padding-bottom: calc(24px + var(--operator-nav-height)); }
 .operatorShell .pageBar { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .operatorContext { font-size: 14px; }
