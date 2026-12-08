@@ -523,7 +523,7 @@ export function MasterCatalog({
         <summary>{tab === "recipes" ? "Panduan input resep + contoh Americano" : "Panduan pemasok, biaya, dan stok"}</summary>
         {tab === "recipes" ? (
           <div>
-            <p><strong>Contoh Americano 900 ml:</strong> 120 ml espresso concentrate + 780 ml air = 6 cup × 150 ml.</p>
+            <p><strong>Contoh Americano 1.200 mL:</strong> 160 mL espresso concentrate + 1.040 mL air = 8 gelas × 150 mL.</p>
             <p>Jika concentrate Rp100.000/liter, isi biaya <strong>Rp100 per ml</strong>. Bahan per cup Rp2.000; cup + lid Rp730; total COGS contoh Rp2.730/cup.</p>
             <p>Untuk mengubah resep, buka kartu produk lalu terbitkan versi baru. Histori batch lama tidak berubah.</p>
           </div>
@@ -598,7 +598,7 @@ export function MasterCatalog({
                     <div className={styles.eyebrow}>RESEP BARU</div>
                     <h3>Terbitkan versi pertama</h3>
                   </div>
-                  <p>Standar ini akan dipakai untuk produksi 900 ml.</p>
+                  <p>Standar ini akan dipakai untuk produksi 1.200 mL.</p>
                 </div>
                 <div className={styles.formGrid}>
                   <label>
@@ -653,7 +653,7 @@ export function MasterCatalog({
                   <table>
                     <thead>
                       <tr>
-                        <th>Bahan per 900 ml</th>
+                        <th>Bahan per batch</th>
                         <th>Unit</th>
                         <th>Jumlah tepat</th>
                         <th>Biaya standar</th>
@@ -719,7 +719,7 @@ export function MasterCatalog({
                 </label>
                 <div className={styles.formFooter}>
                   <span>
-                    900 ml per batch · 150 ml per serving · 6 serving teoritis.
+                    1.200 mL per batch · 150 mL per porsi · 8 porsi teoritis.
                   </span>
                   <button
                     type="submit"
@@ -772,7 +772,7 @@ export function MasterCatalog({
                       </div>
                     )}
                     <p>
-                      Batch 900 ml · 150 ml per serving · 6 serving teoritis.
+                      1.200 mL per batch · 150 mL per porsi · 8 porsi teoritis.
                       Publikasi hanya memengaruhi produksi berikutnya.
                     </p>
                   </div>
@@ -871,7 +871,7 @@ export function MasterCatalog({
                     <table>
                       <thead>
                         <tr>
-                          <th>Bahan per 900 ml</th>
+                          <th>Bahan per batch</th>
                           <th>Unit</th>
                           <th>Jumlah</th>
                           <th>Biaya standar</th>

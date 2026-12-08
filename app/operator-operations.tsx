@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { OperatorActions } from "./operator-actions";
 import { OperatorCashDay } from "./operator-cash-day";
+import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-home.module.css";
 
 type View = "Produksi" | "Stok" | "Resep" | "Tutup Hari";
@@ -35,11 +36,12 @@ type Recipe = {
 };
 type Batch = {
   id: string;
+  initial_ml: number;
   remaining_ml: number;
   produced_at: string;
   use_by: string;
   status: string;
-  recipe_versions: { version: number; recipes: { name: string } | null } | null;
+  recipe_versions: { recipes: { name: string } | null } | null;
 };
 type BatchAudit = {
   id: string;
@@ -78,6 +80,14 @@ type CashDaySummary = {
   expense_total: number;
 };
 type OpnameLine = { system_quantity: number; physical_quantity: number; inventory_items: { name: string; unit: string } | null };
+const batchDate = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const quantity = new Intl.NumberFormat("id-ID");
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 function jakartaParts() {
   return Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((part) => [part.type, part.value]));
@@ -98,6 +108,9 @@ export function OperatorOperations({
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [batchesError, setBatchesError] = useState(false);
+  const [drinkStock, setDrinkStock] = useState<DrinkStock[] | null>(null);
+  const [drinkStockError, setDrinkStockError] = useState(false);
   const [batchAudits, setBatchAudits] = useState<BatchAudit[]>([]);
   const [historyError, setHistoryError] = useState(false);
   const [productionPeriod, setProductionPeriod] = useState<ProductionPeriod>("day");
@@ -116,6 +129,28 @@ export function OperatorOperations({
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
+  const showDrinkStock = view === "Produksi" || view === "Stok";
+  useEffect(() => {
+    if (!showDrinkStock) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const { data, error } = await createClient()
+          .rpc("get_operator_drink_stock", { p_location_id: locationId })
+          .abortSignal(controller.signal);
+        if (controller.signal.aborted) return;
+        if (error) throw error;
+        setDrinkStock((data ?? []) as DrinkStock[]);
+        setDrinkStockError(false);
+      } catch {
+        if (!controller.signal.aborted) {
+          setDrinkStock(null);
+          setDrinkStockError(true);
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [locationId, reloadKey, showDrinkStock]);
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -143,12 +178,13 @@ export function OperatorOperations({
             db
               .from("production_batches")
               .select(
-                "id,remaining_ml,produced_at,use_by,status,recipe_versions(version,recipes(name))",
+                "id,initial_ml,remaining_ml,produced_at,use_by,status,recipe_versions(recipes(name))",
               )
               .eq("location_id", locationId)
               .in("status", ["open", "expired"])
               .gt("remaining_ml", 0)
-              .order("produced_at", { ascending: true }),
+              .order("produced_at", { ascending: true })
+              .order("id"),
             db.from("inventory_items").select("id,name,unit").order("name"),
             db.from("sales").select("id,total,payment_method").eq("location_id", locationId).gte("occurred_at", dayStart.toISOString()).lt("occurred_at", dayEnd.toISOString()),
             db.from("stock_counts").select("id,stock_count_lines(system_quantity,physical_quantity,inventory_items(name,unit))").eq("location_id", locationId).gte("counted_at", dayStart.toISOString()).lt("counted_at", dayEnd.toISOString()).order("counted_at", { ascending: false }).limit(1).maybeSingle(),
@@ -171,7 +207,6 @@ export function OperatorOperations({
         if (
           inventoryResult.error ||
           recipeResult.error ||
-          batchResult.error ||
           itemResult.error
         ) {
           setError(
@@ -181,6 +216,7 @@ export function OperatorOperations({
         setInventory((inventoryResult.data ?? []) as unknown as Inventory[]);
         setRecipes((recipeResult.data ?? []) as unknown as Recipe[]);
         setBatches((batchResult.data ?? []) as unknown as Batch[]);
+        setBatchesError(Boolean(batchResult.error));
         setBatchAudits((batchAuditResult.data ?? []) as BatchAudit[]);
         setHistoryError(Boolean(batchAuditResult.error));
         const recap = (productionRecapResult.data?.[0] ?? null) as ProductionRecap | null;
@@ -246,7 +282,7 @@ export function OperatorOperations({
       (item) => item.version === recipe.active_version,
     );
     return version
-      ? [{ id: version.id, name: recipe.name, version: version.version }]
+      ? [{ id: version.id, name: recipe.name, version: version.version, batchMl: version.batch_ml }]
       : [];
   });
   const countItems = inventory.flatMap((item) =>
@@ -262,32 +298,53 @@ export function OperatorOperations({
       : [],
   );
   const now = Date.now();
-  const usableBatches = batches.filter((batch) => batch.status === "open" && Number(batch.remaining_ml) > 0 && new Date(batch.produced_at).getTime() <= now && new Date(batch.use_by).getTime() > now);
-  const expiredBatches = batches.filter((batch) => Number(batch.remaining_ml) > 0 && (batch.status === "expired" || (batch.status === "open" && new Date(batch.use_by).getTime() <= now)));
-  const preparedBatches = batches
-    .filter((batch) => ["open", "expired"].includes(batch.status) && Number(batch.remaining_ml) > 0)
-    .map((batch) => ({
+  const batchEntries = batches.map((batch) => ({
+    batch,
+    label: `${batch.recipe_versions?.recipes?.name ?? "Minuman"} · ${batchDate.format(new Date(batch.produced_at))} WIB`,
+    expired: batch.status === "expired" || Date.parse(batch.use_by) <= now,
+  }));
+  const labelCounts = new Map<string, number>();
+  for (const { label } of batchEntries) {
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  }
+  const labelPositions = new Map<string, number>();
+  const preparedBatches = batchEntries.map(({ batch, label, expired }) => {
+    const position = (labelPositions.get(label) ?? 0) + 1;
+    labelPositions.set(label, position);
+    const duplicate = (labelCounts.get(label) ?? 0) > 1 ? ` · Batch ${position}` : "";
+    const status = expired ? " · Kedaluwarsa"
+      : Date.parse(batch.produced_at) > now ? " · Terjadwal"
+      : batch.remaining_ml < batch.initial_ml ? " · Sudah dipakai sebagian" : "";
+    return {
       id: batch.id,
-      name: `${batch.recipe_versions?.recipes?.name ?? "Batch"} · ${formatWib(batch.produced_at)} WIB${expiredBatches.some((item) => item.id === batch.id) ? " · kedaluwarsa" : ""}`,
+      name: `${label}${duplicate}${status}`,
       remainingMl: Number(batch.remaining_ml),
-    }));
-  // Prepared drink stock is derived from open production batches, never typed manually.
-  const readyDrinks = Object.values(
-    usableBatches
-      .reduce<Record<string, { name: string; remainingMl: number; batches: number }>>(
-        (groups, batch) => {
-          const name = batch.recipe_versions?.recipes?.name ?? "Produk";
-          const current = groups[name] ?? { name, remainingMl: 0, batches: 0 };
-          current.remainingMl += Number(batch.remaining_ml);
-          current.batches += 1;
-          groups[name] = current;
-          return groups;
-        },
-        {},
-      ),
-  );
+      expired,
+    };
+  }).sort((first, second) => Number(second.expired) - Number(first.expired));
+  const expiredCount = drinkStock
+    ? drinkStock.reduce((sum, stock) => sum + Number(stock.expired_batch_count), 0)
+    : preparedBatches.filter((batch) => batch.expired).length;
+  const totalReadyBatches = drinkStock?.reduce((sum, stock) => sum + Number(stock.batch_count), 0);
   const refresh = () => setReloadKey((key) => key + 1);
-  const taskNavigation = onNavigate ? <nav className={styles.taskTabs} aria-label="Kelola stok">{(["Stok", "Produksi", "Resep"] as const).map((item) => <button key={item} type="button" aria-current={view === item ? "page" : undefined} onClick={() => { setSelectedRecipeId(null); onNavigate(item); }}>{item}</button>)}</nav> : null;
+  const productionStock = (
+    <OperatorDrinkStock stock={drinkStock} unavailable={drinkStockError}>
+      {recipeVersions.length > 0 ? (
+        <OperatorActions
+          locationId={locationId}
+          recipeVersions={recipeVersions}
+          visibleKinds={["production"]}
+          onCommitted={refresh}
+        />
+      ) : null}
+    </OperatorDrinkStock>
+  );
+  const recipesButton = onNavigate ? (
+    <button className={styles.taskButton} type="button" onClick={() => {
+      setSelectedRecipeId(null);
+      onNavigate("Resep");
+    }}>Lihat resep</button>
+  ) : null;
   const productionMovements = batchAudits
     .flatMap<ProductionMovement>((audit) => {
       const before = audit.before_data;
@@ -303,7 +360,7 @@ export function OperatorOperations({
           id: audit.id,
           label: "Batch dibuat",
           product,
-          quantityMl: Number(data.initial_ml ?? 900),
+          quantityMl: Number(data.initial_ml ?? data.remaining_ml ?? 0),
           createdAt: audit.created_at,
         }];
       }
@@ -338,183 +395,159 @@ export function OperatorOperations({
   if (view === "Produksi")
     return (
       <div className={styles.wrap}>
-        {taskNavigation}
-        <section className={styles.next}>
-          <div>
-            <div className={styles.tag}>PRODUKSI 900 ML</div>
-            <h2>
-              {usableBatches.length
-                ? "Gunakan batch paling lama terlebih dahulu."
-                : "Siapkan minuman untuk gerobakmu."}
-            </h2>
-            <p>
-              Catat batch setelah selesai diracik. Bahan berkurang sesuai resep aktif; satu batch menghasilkan 900 ml.
-            </p>
-          </div>
-        </section>
-        {!loading && expiredBatches.length > 0 ? <div className={styles.warning} role="status"><strong>{expiredBatches.length} batch kedaluwarsa.</strong><p>Jangan gunakan. Buka Stok untuk mencatat minuman yang dibuang.</p></div> : null}
-        <OperatorActions
-          locationId={locationId}
-          recipeVersions={recipeVersions}
-          countItems={countItems}
-          visibleKinds={["production"]}
-          onCommitted={refresh}
-        />
-        <section className={styles.grid}>
-          <article className={styles.panel}>
-            <h3>Batch yang bisa digunakan</h3>
-            <p>Paling lama di atas. Batch kedaluwarsa tidak termasuk.</p>
-            {loading ? (
-              <div className={styles.empty}>Memuat batch…</div>
-            ) : usableBatches.length ? (
-              usableBatches
-                .map((batch) => (
-                  <div className={styles.row} key={batch.id}>
-                    <div>
-                      <strong>
-                        {batch.recipe_versions?.recipes?.name ?? "Produk"}
-                      </strong>
-                      <small>
-                        Versi {batch.recipe_versions?.version ?? "—"} ·{" "}
-                        {formatWib(batch.produced_at)} WIB
-                      </small>
-                      <small>Gunakan sebelum {formatWib(batch.use_by)} WIB</small>
-                    </div>
-                    <div className={styles.quantity}>
-                      <strong>{batch.remaining_ml} ml</strong>
-                      <small>{Math.floor(Number(batch.remaining_ml) / 150)} porsi</small>
-                    </div>
-                  </div>
-                ))
-            ) : (
-              <div className={styles.empty}>Belum ada batch aktif.</div>
-            )}
-          </article>
-          <article className={styles.panel}>
-            <h3>Resep tersedia</h3>
-            <p>Hanya versi aktif yang digunakan untuk produksi baru.</p>
-            {recipes.map((recipe) => (
-              <div className={styles.row} key={recipe.id}>
-                <div>
-                  <strong>{recipe.name}</strong>
-                  <small>Versi {recipe.active_version}</small>
+        {productionStock}
+        <details className={styles.homeDetails} key="production-history">
+          <summary><span>Riwayat produksi</span></summary>
+          <div className={styles.homeDetailsBody}>
+            <section className={`${styles.panel} ${styles.productionRecap}`}>
+              <div className={styles.recapHead}>
+                <h3>Ringkasan</h3>
+                <div className={styles.recapPeriods} aria-label="Periode ringkasan produksi">
+                  {(["day", "week", "month"] as ProductionPeriod[]).map((period) => (
+                    <button
+                      key={period}
+                      type="button"
+                      aria-pressed={productionPeriod === period}
+                      onClick={() => setProductionPeriod(period)}
+                    >
+                      {period === "day" ? "Harian" : period === "week" ? "Mingguan" : "Bulanan"}
+                    </button>
+                  ))}
                 </div>
-                <span className={styles.state}>900 ML</span>
               </div>
-            ))}
-            {!loading && !recipes.length ? (
-              <div className={styles.empty}>
-                Master belum menerbitkan resep.
-              </div>
-            ) : null}
-          </article>
-        </section>
-        <section className={`${styles.panel} ${styles.productionRecap}`}>
-          <div className={styles.recapHead}>
-            <div>
-              <h3>Ringkasan produksi</h3>
-              <p>Volume masuk dan keluar di gerobak ini.</p>
-            </div>
-            <div className={styles.recapPeriods} aria-label="Periode ringkasan produksi">
-              {(["day", "week", "month"] as ProductionPeriod[]).map((period) => (
-                <button
-                  key={period}
-                  type="button"
-                  aria-pressed={productionPeriod === period}
-                  onClick={() => setProductionPeriod(period)}
-                >
-                  {period === "day" ? "Harian" : period === "week" ? "Mingguan" : "Bulanan"}
-                </button>
-              ))}
-            </div>
-          </div>
-          {loading ? (
-            <div className={styles.empty}>Memuat ringkasan produksi…</div>
-          ) : productionRecapError ? (
-            <div className={styles.empty}>Ringkasan produksi belum dapat dimuat.</div>
-          ) : productionRecap && (productionRecap.produced_ml || productionRecap.sold_ml || productionRecap.wasted_ml || productionRecap.restored_ml) ? (
-            <div className={styles.recapNumbers}>
-              <div><span>PRODUKSI MASUK</span><strong>{productionRecap.produced_ml ? "+" : ""}{productionRecap.produced_ml} ml</strong><small>{productionRecap.produced_batches} batch{productionRecap.restored_ml ? ` · ${productionRecap.restored_ml} ml kembali` : ""}</small></div>
-              <div><span>TERJUAL KELUAR</span><strong>{productionRecap.sold_ml ? "−" : ""}{productionRecap.sold_ml} ml</strong><small>{(productionRecap.sold_ml / 150).toFixed(0)} porsi diproses</small></div>
-              <div><span>TERBUANG</span><strong>{productionRecap.wasted_ml ? "−" : ""}{productionRecap.wasted_ml} ml</strong><small>Tumpah, rusak, atau dibuang</small></div>
-              <div><span>PORSI TERSEDIA</span><strong>{readyDrinks.reduce((sum, drink) => sum + drink.remainingMl, 0)} ml</strong><small>{readyDrinks.reduce((sum, drink) => sum + Math.floor(drink.remainingMl / 150), 0)} porsi · belum kedaluwarsa</small></div>
-            </div>
-          ) : (
-            <div className={styles.empty}>Belum ada pergerakan produksi pada periode ini.</div>
-          )}
-        </section>
-        <section className={`${styles.panel} ${styles.historyPanel}`}>
-          <div className={styles.panelHead}>
-            <div>
-              <h3>Riwayat keluar–masuk</h3>
-              <p>Aktivitas volume batch terbaru.</p>
-            </div>
-            <span className={styles.state}>8 TERBARU</span>
-          </div>
-          {loading ? (
-            <div className={styles.empty}>Memuat riwayat…</div>
-          ) : historyError ? (
-            <div className={styles.empty}>Riwayat belum dapat dimuat.</div>
-          ) : productionMovements.length ? (
-            <div className={styles.historyList}>
-              {productionMovements.map((movement) => (
-                <div className={styles.historyRow} key={movement.id}>
-                  <div>
-                    <strong>{movement.label}</strong>
-                    <small>{movement.product} · {formatWib(movement.createdAt)} WIB</small>
-                  </div>
-                  <b className={movement.quantityMl > 0 ? styles.movementIn : styles.movementOut}>
-                    {movement.quantityMl > 0 ? "+" : "−"}{Math.abs(movement.quantityMl)} ml
-                  </b>
+              {loading ? (
+                <div className={styles.empty}>Memuat ringkasan produksi…</div>
+              ) : productionRecapError ? (
+                <div className={styles.empty}>Ringkasan produksi belum dapat dimuat.</div>
+              ) : productionRecap && (productionRecap.produced_ml || productionRecap.sold_ml || productionRecap.wasted_ml || productionRecap.restored_ml) ? (
+                <div className={styles.recapNumbers}>
+                  <div><span>PRODUKSI MASUK</span><strong>{productionRecap.produced_ml ? "+" : ""}{productionRecap.produced_ml} ml</strong><small>{productionRecap.produced_batches} batch{productionRecap.restored_ml ? ` · ${productionRecap.restored_ml} ml kembali` : ""}</small></div>
+                  <div><span>TERJUAL KELUAR</span><strong>{productionRecap.sold_ml ? "−" : ""}{productionRecap.sold_ml} ml</strong><small>{(productionRecap.sold_ml / 150).toFixed(0)} porsi diproses</small></div>
+                  <div><span>TERBUANG</span><strong>{productionRecap.wasted_ml ? "−" : ""}{productionRecap.wasted_ml} ml</strong><small>Tumpah, rusak, atau dibuang</small></div>
+                  <div><span>STOK SAAT INI</span><strong>{drinkStock ? `${quantity.format(totalReadyBatches ?? 0)} batch` : "—"}</strong></div>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className={styles.empty}>Belum ada aktivitas produksi.</div>
-          )}
-        </section>
+              ) : (
+                <div className={styles.empty}>Belum ada pergerakan produksi pada periode ini.</div>
+              )}
+            </section>
+            <section className={`${styles.panel} ${styles.historyPanel}`}>
+              <div className={styles.panelHead}>
+                <h3>Aktivitas terbaru</h3>
+              </div>
+              {loading ? (
+                <div className={styles.empty}>Memuat riwayat…</div>
+              ) : historyError ? (
+                <div className={styles.empty}>Riwayat belum dapat dimuat.</div>
+              ) : productionMovements.length ? (
+                <div className={styles.historyList}>
+                  {productionMovements.map((movement) => (
+                    <div className={styles.historyRow} key={movement.id}>
+                      <div>
+                        <strong>{movement.label}</strong>
+                        <small>{movement.product} · {formatWib(movement.createdAt)} WIB</small>
+                      </div>
+                      <b className={movement.quantityMl > 0 ? styles.movementIn : styles.movementOut}>
+                        {movement.quantityMl > 0 ? "+" : "−"}{Math.abs(movement.quantityMl)} ml
+                      </b>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className={styles.empty}>Belum ada aktivitas produksi.</div>
+              )}
+            </section>
+          </div>
+        </details>
+        {recipesButton}
       </div>
     );
   if (view === "Stok")
     return (
       <div className={styles.wrap}>
-        {taskNavigation}
-        {!loading && expiredBatches.length > 0 ? <div className={styles.warning} role="status"><strong>{expiredBatches.length} batch kedaluwarsa. Jangan digunakan.</strong><details><summary>Lihat batch yang harus dipisahkan</summary>{expiredBatches.map((batch) => <p key={batch.id}>{batch.recipe_versions?.recipes?.name ?? "Produk"} · {batch.remaining_ml} ml · batas {formatWib(batch.use_by)} WIB</p>)}<p>Catat melalui “Terbuang” saat dibuang.</p></details></div> : null}
-        <OperatorActions
-          locationId={locationId}
-          recipeVersions={recipeVersions}
-          countItems={countItems}
-          receiveItems={masterItems}
-          preparedBatches={preparedBatches}
-          visibleKinds={["receive", "production", "waste", "count"]}
-          onCommitted={refresh}
-        />
-        <article className={styles.panel}>
-          <div className={styles.panelHead}><div><h3>Porsi minuman tersedia</h3><p>Hasil batch yang belum kedaluwarsa. Satu porsi = 150 ml; periksa juga kemasan dan es.</p></div></div>
-          {loading ? <div className={styles.empty}>Memuat minuman…</div> : readyDrinks.length ? readyDrinks.map((drink) => (
-            <div className={styles.row} key={drink.name}><div><strong>{drink.name}</strong><small>{drink.batches} batch · gunakan paling lama dahulu</small></div><div className={styles.quantity}><strong>{Math.floor(drink.remainingMl / 150)} porsi</strong><small>{drink.remainingMl} ml{drink.remainingMl % 150 ? ` · sisa ${drink.remainingMl % 150} ml` : ""}</small></div></div>
-          )) : <div className={styles.empty}>Belum ada minuman tersedia. Pilih “Buat batch” setelah meracik minuman.</div>}
-        </article>
-        <article className={styles.panel}>
-          <div className={styles.panelHead}><div><h3>Bahan dan kemasan</h3><p>Sisa bahan untuk produksi dan perlengkapan untuk melayani.</p></div></div>
-          {loading ? <div className={styles.empty}>Memuat bahan dan kemasan…</div> : inventory.length ? [...inventory].sort((a,b) => Number(Number(b.quantity) <= Number(b.safety_stock)) - Number(Number(a.quantity) <= Number(a.safety_stock))).map((item) => (
-            <div className={styles.row} key={item.item_id}><div><strong>{item.inventory_items?.name ?? "Item"}</strong><small>{item.inventory_items?.category === "packaging" ? "Kemasan" : "Bahan produksi"} · minimum {item.safety_stock} {item.inventory_items?.unit}</small>{Number(item.quantity) <= Number(item.safety_stock) ? <small><strong>{Number(item.quantity) <= 0 ? "Habis · perlu diisi" : "Menipis · siapkan pesanan stok"}</strong></small> : null}</div><div className={styles.quantity}><strong>{item.quantity} {item.inventory_items?.unit}</strong><small>Tercatat di sistem</small></div></div>
-          )) : <div className={styles.empty}>Belum ada stok di gerobak ini. Catat bahan dan kemasan melalui “Terima stok”.</div>}
-        </article>
+        {productionStock}
+        <details className={styles.homeDetails} key="manage-batches">
+          <summary>
+            <span>Kelola batch</span>
+            {expiredCount > 0 ? <small>{quantity.format(expiredCount)} kedaluwarsa</small> : null}
+          </summary>
+          <div className={styles.homeDetailsBody}>
+            {batchesError ? (
+              <div className={styles.warning}><span role="status">Batch belum dapat dimuat.</span> <button className={styles.taskButton} type="button" onClick={refresh}>Coba lagi</button></div>
+            ) : preparedBatches.length ? (
+              <p className={styles.homeSecondaryNote}>Keluarkan sisa batch yang sudah dibuang. Batch kedaluwarsa ditampilkan lebih dulu.</p>
+            ) : (
+              <p className={styles.homeSecondaryNote}>{loading ? "Memuat batch…" : "Tidak ada batch untuk dikelola."}</p>
+            )}
+            <OperatorActions
+              locationId={locationId}
+              recipeVersions={recipeVersions}
+              preparedBatches={preparedBatches}
+              visibleKinds={!batchesError && preparedBatches.length ? ["discard"] : []}
+              onCommitted={refresh}
+            />
+            {onNavigate ? (
+              <p className={styles.homeSecondaryNote}>
+                <button className={styles.taskButton} type="button" onClick={() => onNavigate("Produksi")}>
+                  Produksi dan riwayat
+                </button>
+              </p>
+            ) : null}
+          </div>
+        </details>
+        <details className={styles.homeDetails}>
+          <summary><span>Bahan dan kemasan</span></summary>
+          <div className={styles.homeDetailsBody}>
+            <OperatorActions
+              locationId={locationId}
+              recipeVersions={recipeVersions}
+              countItems={countItems}
+              receiveItems={masterItems}
+              preparedBatches={preparedBatches}
+              visibleKinds={["receive", "waste", "count"]}
+              onCommitted={refresh}
+            />
+            {loading ? (
+              <div className={styles.empty}>Memuat bahan dan kemasan…</div>
+            ) : inventory.length ? (
+              [...inventory]
+                .sort((a, b) =>
+                  Number(Number(b.quantity) <= Number(b.safety_stock)) -
+                  Number(Number(a.quantity) <= Number(a.safety_stock))
+                )
+                .map((item) => (
+                  <div className={styles.row} key={item.item_id}>
+                    <div>
+                      <strong>{item.inventory_items?.name ?? "Item"}</strong>
+                      <small>{item.inventory_items?.category === "packaging" ? "Kemasan" : "Bahan produksi"} · minimum {item.safety_stock} {item.inventory_items?.unit}</small>
+                      {Number(item.quantity) <= Number(item.safety_stock) ? (
+                        <small><strong>{Number(item.quantity) <= 0 ? "Habis" : "Menipis"}</strong></small>
+                      ) : null}
+                    </div>
+                    <div className={styles.quantity}>
+                      <strong>{quantity.format(Number(item.quantity))} {item.inventory_items?.unit}</strong>
+                    </div>
+                  </div>
+                ))
+            ) : (
+              <div className={styles.empty}>Belum ada bahan atau kemasan tercatat.</div>
+            )}
+          </div>
+        </details>
+        {recipesButton}
       </div>
     );
   if (view === "Resep") {
     const recipe = recipes.find((item) => item.id === selectedRecipeId);
     const version = recipe?.recipe_versions.find((item) => item.version === recipe.active_version);
-    if (recipe && version) return <div className={styles.wrap}>{taskNavigation}<article className={styles.recipeDetail}>
+    if (recipe && version) return <div className={styles.wrap}><article className={styles.recipeDetail}>
       <button type="button" className={styles.backButton} onClick={() => setSelectedRecipeId(null)}>Semua resep</button>
       <header className={styles.recipeHero}><div><span>RESEP AKTIF · V{version.version}</span><h2>{recipe.name}</h2><p>{version.note && version.note !== "New Recipe" ? version.note : "Standar produksi dari Kawansela Master."}</p></div><b>AKTIF</b></header>
-      <div className={styles.recipeMetrics}><div><span>Hasil batch</span><strong>{version.batch_ml} ml</strong></div><div><span>Porsi</span><strong>{version.serving_ml} ml</strong></div><div><span>Estimasi hasil</span><strong>{Math.floor(version.batch_ml / version.serving_ml)} cup</strong></div><div><span>Gunakan ≤</span><strong>{version.carry_days} hari</strong></div></div>
+      <div className={styles.recipeMetrics}><div><span>Hasil batch</span><strong>{quantity.format(version.batch_ml)} mL</strong></div><div><span>Porsi</span><strong>{quantity.format(version.serving_ml)} mL</strong></div><div><span>Estimasi hasil</span><strong>{Math.floor(version.batch_ml / version.serving_ml)} cup</strong></div><div><span>Gunakan ≤</span><strong>{version.carry_days} hari</strong></div></div>
       <section className={styles.recipeSection}><div><span>01 · SIAPKAN</span><h3>Bahan</h3></div><div className={styles.ingredientList}>{version.recipe_version_lines.map((line,index)=><div key={`${line.inventory_items?.name}-${index}`}><span>{line.quantity} {line.inventory_items?.unit}</span><strong>{line.inventory_items?.name ?? "Bahan"}</strong></div>)}</div></section>
       <section className={styles.recipeSection}><div><span>02 · KERJAKAN</span><h3>Urutan produksi</h3></div><ol className={styles.workSteps}><li>Siapkan wadah produksi bersih.</li><li>Ukur bahan mengikuti daftar di atas.</li><li>Campurkan sesuai standar produk.</li><li>Buka menu <strong>Produksi</strong> untuk mencatat batch yang dibuat.</li></ol></section>
       <footer className={styles.recipeCallout}>Operator hanya menjalankan resep ini. Perubahan nama, bahan, atau versi dilakukan oleh Master.</footer>
     </article></div>;
-    return <div className={styles.wrap}>{taskNavigation}<article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>setSelectedRecipeId(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active?.batch_ml ?? 900} ml · {active?.serving_ml ?? 150} ml/cup</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk gerobakmu.</div>:null}</article></div>;
+    return <div className={styles.wrap}>{onNavigate ? <button className={styles.taskButton} type="button" onClick={() => onNavigate("Stok")}>Kembali ke stok</button> : null}<article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>setSelectedRecipeId(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk gerobakmu.</div>:null}</article></div>;
   }
   const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
   const savedCashDay = cashDay?.day_id && cashDay.opening_cash !== null ? {

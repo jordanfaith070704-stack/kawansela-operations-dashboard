@@ -23,7 +23,14 @@ export type CountItem = {
   systemQuantity: number;
 };
 export type ReceiveItem = { id: string; name: string; unit: string };
-export type PreparedBatch = { id: string; name: string; remainingMl: number };
+export type PreparedBatch = { id: string; name: string; remainingMl: number; expired?: boolean };
+const discardReasons = {
+  expired: "Kedaluwarsa",
+  spill: "Tumpah",
+  damaged: "Rusak",
+  remake: "Salah buat",
+} as const;
+type DiscardReason = keyof typeof discardReasons;
 
 export type OperatorAction =
   | {
@@ -38,8 +45,9 @@ export type OperatorAction =
       kind: "production";
       locationId: string;
       recipeVersionId: string;
-      producedAt: string;
+      producedAt: string | null;
       batchCount: number;
+      requestId: string;
     }
   | {
       kind: "waste";
@@ -57,6 +65,12 @@ export type OperatorAction =
       mlWasted: number;
       reason: string;
       note: string;
+    }
+  | {
+      kind: "discard_batch";
+      locationId: string;
+      batchId: string;
+      reason: DiscardReason;
     }
   | {
       kind: "stock_opname";
@@ -104,7 +118,7 @@ type Props = {
    */
   onAction?: (action: OperatorAction) => Promise<OperatorActionResult>;
   onCommitted?: () => void | Promise<void>;
-  visibleKinds?: Array<"receive" | "production" | "waste" | "count" | "close">;
+  visibleKinds?: ActionKind[];
 };
 
 type Feedback = {
@@ -112,11 +126,12 @@ type Feedback = {
   message: string;
 } | null;
 
-type ActionKind = "receive" | "production" | "waste" | "count" | "close";
+type ActionKind = "receive" | "production" | "waste" | "discard" | "count" | "close";
 
 const actionDetails: Record<ActionKind, { title: string; detail: string; summary: string }> = {
   receive: { title: "Terima stok", detail: "Catat bahan atau kemasan yang baru diterima.", summary: "Bahan atau kemasan baru" },
-  production: { title: "Buat batch", detail: "Catat minuman yang dibuat dari resep aktif.", summary: "Produksi dari resep aktif" },
+  production: { title: "Catat produksi", detail: "Berapa batch yang baru dibuat?", summary: "" },
+  discard: { title: "Keluarkan batch", detail: "Semua sisa dari batch yang dipilih akan dicatat sebagai terbuang.", summary: "" },
   waste: { title: "Catat terbuang", detail: "Catat bahan, kemasan, atau minuman yang dibuang.", summary: "Tumpah, rusak, kedaluwarsa" },
   count: { title: "Hitung fisik", detail: "Hitung bahan dan kemasan, lalu periksa selisihnya.", summary: "Cocokkan dengan stok fisik" },
   close: { title: "Tutup hari", detail: "Cocokkan uang tunai dan laporan QRIS hari ini.", summary: "Cocokkan tunai dan QRIS" },
@@ -170,6 +185,7 @@ export function OperatorActions({
   const [active, setActive] = useState<ActionKind | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pendingRef = useRef(false);
+  const productionAttempt = useRef<{ signature: string; requestId: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [wasteTarget, setWasteTarget] = useState<"inventory" | "batch">("inventory");
@@ -183,6 +199,7 @@ export function OperatorActions({
   const [wasteAmount, setWasteAmount] = useState("");
   const [selectedWasteId, setSelectedWasteId] = useState("");
   const [selectedWasteBatchId, setSelectedWasteBatchId] = useState("");
+  const [discardReason, setDiscardReason] = useState<DiscardReason | "">("");
   const [businessDate, setBusinessDate] = useState(todayInJakarta);
   const [reconciliationValues, setReconciliationValues] = useState({ opening: 0, cash: 0, qris: 0, other: 0, refund: 0 });
   const [reconciliationEntered, setReconciliationEntered] = useState({ cash: false, qris: false });
@@ -223,6 +240,7 @@ export function OperatorActions({
     setWasteAmount("");
     setSelectedWasteId("");
     setSelectedWasteBatchId("");
+    setDiscardReason("");
     setWasteTarget("inventory");
     setBusinessDate(cashDay?.businessDate ?? todayInJakarta());
     setReconciliationValues({ opening: cashDay?.openingCash ?? 0, cash: 0, qris: 0, other: 0, refund: 0 });
@@ -273,6 +291,7 @@ export function OperatorActions({
             p_recipe_version_id: action.recipeVersionId,
             p_produced_at: action.producedAt,
             p_batch_count: action.batchCount,
+            p_request_id: action.requestId,
           },
         );
         if (error) throw error;
@@ -296,6 +315,14 @@ export function OperatorActions({
           p_note: `${action.reason}${action.note ? ` · ${action.note}` : ""}`,
         });
         if (error) throw error;
+      } else if (action.kind === "discard_batch") {
+        const { data, error } = await createClient().rpc("discard_remaining_batch", {
+          p_location_id: action.locationId,
+          p_batch_id: action.batchId,
+          p_reason: action.reason,
+        });
+        if (error) throw error;
+        if (data === false) serverMessage = "Batch ini sudah tidak ada di stok.";
       } else if (action.kind === "batch_waste") {
         const { error } = await createClient().rpc("record_batch_waste", {
           p_location_id: action.locationId,
@@ -335,11 +362,13 @@ export function OperatorActions({
           serverMessage = `Tutup hari tersimpan. Selisih tunai ${rupiah.format(Number(result.cash_variance ?? 0))}; QRIS ${rupiah.format(Number(result.qris_variance ?? 0))}.`;
         }
       }
+      if (action.kind === "production") productionAttempt.current = null;
       const messages = {
         receive: "Penerimaan stok berhasil dicatat.",
         production: "Produksi berhasil dicatat.",
         waste: "Stok terbuang berhasil dicatat.",
         batch_waste: "Minuman terbuang berhasil dicatat.",
+        discard_batch: "Batch dikeluarkan dari stok.",
         stock_opname: "Stok opname berhasil disimpan.",
         close_day: "Rekonsiliasi harian berhasil disimpan.",
       };
@@ -361,9 +390,15 @@ export function OperatorActions({
       setFeedback({
         tone: "error",
         message:
-          message.includes("permission") || message.includes("function")
-            ? "Aksi belum tersedia untuk akunmu. Hubungi admin Kawansela."
-            : message,
+          message.includes("insufficient inventory for recipe item")
+            ? "Bahannya belum cukup. Cek stok bahan, lalu coba lagi."
+            : message.includes("only the active Master Recipe version")
+              ? "Resep baru saja diperbarui. Perbarui halaman lalu pilih minumannya lagi."
+              : message === "batch has not expired"
+                ? "Batch ini belum kedaluwarsa. Perbarui stok atau pilih alasan yang sesuai."
+                : message.includes("permission") || message.includes("function")
+                  ? "Aksi belum tersedia untuk akunmu. Hubungi admin Kawansela."
+                  : message,
       });
     } finally {
       pendingRef.current = false;
@@ -412,17 +447,36 @@ export function OperatorActions({
       return;
     }
     const recipeVersionId = String(form.get("recipeVersionId") ?? "");
-    const producedAt = jakartaInputToIso(String(form.get("producedAt") ?? ""));
+    const enteredTime = String(form.get("producedAt") ?? "");
+    const producedAt = enteredTime ? jakartaInputToIso(enteredTime) : null;
     if (!recipeVersions.some((recipe) => recipe.id === recipeVersionId)) {
       setFeedback({ tone: "error", message: "Pilih resep aktif sebelum menyimpan produksi." });
       return;
     }
-    if (!producedAt || new Date(producedAt).getTime() > Date.now() + 60_000) {
+    if (enteredTime && (!producedAt || Date.parse(producedAt) > Date.now() + 60_000)) {
       setFeedback({ tone: "error", message: "Periksa waktu produksi. Waktu harus valid dan sudah terjadi (WIB)." });
       return;
     }
-    void commit({ kind: "production", locationId, recipeVersionId, producedAt, batchCount });
+    const signature = JSON.stringify([locationId, recipeVersionId, batchCount, producedAt]);
+    if (productionAttempt.current?.signature !== signature) {
+      productionAttempt.current = { signature, requestId: crypto.randomUUID() };
+    }
+    void commit({
+      kind: "production",
+      locationId,
+      recipeVersionId,
+      producedAt,
+      batchCount,
+      requestId: productionAttempt.current.requestId,
+    });
   }
+
+  function discardSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedWasteBatch || !discardReason) return;
+    void commit({ kind: "discard_batch", locationId, batchId: selectedWasteBatch.id, reason: discardReason });
+  }
+
   function wasteSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -568,11 +622,12 @@ export function OperatorActions({
 
   const submitLabels: Record<ActionKind, string> = {
     receive: "Simpan stok masuk", production: "Simpan produksi", waste: "Simpan stok terbuang",
-    count: "Simpan hasil hitung", close: "Simpan tutup hari",
+    discard: "Keluarkan batch", count: "Simpan hasil hitung", close: "Simpan tutup hari",
   };
   const cannotSubmit = pending ||
     (active === "receive" && receiveItems.length === 0) ||
     (active === "production" && recipeVersions.length === 0) ||
+    (active === "discard" && (!selectedWasteBatch || !discardReason)) ||
     (active === "waste" && (wasteTarget === "inventory" ? countItems.length === 0 : preparedBatches.length === 0)) ||
     (active === "count" && (!countSnapshot.length || completedCounts !== countSnapshot.length));
 
@@ -585,9 +640,9 @@ export function OperatorActions({
       ) : null}
       <div className={`${styles.grid} ${visibleKinds.length === 1 ? styles.singleAction : ""}`}>
         {visibleKinds.map((kind) => (
-          <button className={styles.card} data-kind={kind} type="button" key={kind} onClick={() => openAction(kind)}>
+          <button className={styles.card} data-kind={kind} type="button" key={kind} onClick={() => openAction(kind)} disabled={(kind === "production" && !recipeVersions.length) || (kind === "discard" && !preparedBatches.length)}>
             <strong>{actionDetails[kind].title}</strong>
-            <span>{actionDetails[kind].summary}</span>
+            {actionDetails[kind].summary ? <span>{actionDetails[kind].summary}</span> : null}
           </button>
         ))}
       </div>
@@ -603,11 +658,11 @@ export function OperatorActions({
             key={active}
             className={styles.form}
             aria-busy={pending}
-            onSubmit={active === "receive" ? receiveSubmit : active === "production" ? productionSubmit : active === "waste" ? wasteSubmit : active === "count" ? countSubmit : closeSubmit}
+            onSubmit={active === "receive" ? receiveSubmit : active === "production" ? productionSubmit : active === "waste" ? wasteSubmit : active === "discard" ? discardSubmit : active === "count" ? countSubmit : closeSubmit}
           >
             <div className={styles.formHeader}>
               <div>
-                <span className={styles.eyebrow}>OPERASIONAL GEROBAK</span>
+                {active === "production" || active === "discard" ? null : <span className={styles.eyebrow}>OPERASIONAL GEROBAK</span>}
                 <h3 id="operator-action-title" tabIndex={-1}>{actionDetails[active].title}</h3>
               </div>
               <button className={styles.close} type="button" disabled={pending} onClick={closeAction} aria-label="Batalkan dan tutup formulir">×</button>
@@ -652,16 +707,40 @@ export function OperatorActions({
 
               {active === "production" ? (
                 <>
-                  <label>Resep yang dibuat
-                    <select name="recipeVersionId" required defaultValue="">
-                      <option value="" disabled>Pilih resep aktif</option>
-                      {recipeVersions.map((recipe) => <option key={recipe.id} value={recipe.id}>{recipe.name} · V{recipe.version}</option>)}
+                  <label>Minuman
+                    <select name="recipeVersionId" required defaultValue={recipeVersions.length === 1 ? recipeVersions[0].id : ""}>
+                      <option value="" disabled>Pilih minuman</option>
+                      {recipeVersions.map((recipe) => <option key={recipe.id} value={recipe.id}>{recipe.name}</option>)}
                     </select>
                   </label>
-                  <label>Waktu produksi (WIB)<input name="producedAt" type="datetime-local" defaultValue={nowInJakartaInput()} max={nowInJakartaInput()} required /></label>
-                  <label>Jumlah batch<input name="batchCount" type="number" min="1" max="50" step="1" inputMode="numeric" defaultValue="1" aria-describedby="production-help" required /></label>
-                  <p className={styles.help} id="production-help">1–50 batch per pencatatan. Ukuran batch mengikuti resep aktif. Sistem mengurangi bahan sesuai resep dan membuat batch terpisah.</p>
-                  {!recipeVersions.length ? <p className={styles.help}>Belum ada resep aktif. Hubungi admin Kawansela sebelum produksi.</p> : null}
+                  <label>Jumlah batch<input name="batchCount" type="number" min="1" max="50" step="1" inputMode="numeric" defaultValue="1" required /></label>
+                  <details>
+                    <summary>Catat produksi sebelumnya</summary>
+                    <label>Waktu produksi (WIB)<input name="producedAt" type="datetime-local" max={nowInJakartaInput()} /></label>
+                  </details>
+                </>
+              ) : null}
+
+              {active === "discard" ? (
+                <>
+                  <label>Batch yang dibuang
+                    <select required value={selectedWasteBatchId} onChange={(event) => {
+                      const batch = preparedBatches.find((item) => item.id === event.target.value);
+                      setSelectedWasteBatchId(event.target.value);
+                      setDiscardReason(batch?.expired ? "expired" : "");
+                    }}>
+                      <option value="" disabled>Pilih batch</option>
+                      {preparedBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Alasan
+                    <select required disabled={!selectedWasteBatch} value={discardReason} onChange={(event) => setDiscardReason(event.target.value as DiscardReason | "")}>
+                      <option value="" disabled>Pilih alasan</option>
+                      {Object.entries(discardReasons).map(([value, label]) => (
+                        <option key={value} value={value} disabled={value === "expired" && !selectedWasteBatch?.expired}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
                 </>
               ) : null}
 
@@ -758,7 +837,7 @@ export function OperatorActions({
               ) : null}
             </fieldset>
             <div className={styles.formFooter}>
-              <button className={styles.secondary} type="button" disabled={pending} onClick={closeAction}>Batal</button>
+              {active === "production" || active === "discard" ? null : <button className={styles.secondary} type="button" disabled={pending} onClick={closeAction}>Batal</button>}
               <button className={styles.primary} type="submit" disabled={cannotSubmit}>{pending ? "Menyimpan…" : submitLabels[active]}</button>
             </div>
             {pending ? <p className={styles.help} role="status">Tunggu sampai penyimpanan selesai sebelum menutup formulir.</p> : null}

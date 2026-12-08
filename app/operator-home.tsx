@@ -1,20 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import styles from "./operator-home.module.css";
+import { OperatorActions } from "./operator-actions";
 import { OperatorCashDay } from "./operator-cash-day";
+import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
 
 type Destination = "Penjualan" | "Produksi" | "Stok" | "Tutup Hari";
 type Props = { locationId: string; onNavigate?: (view: Destination) => void };
-type Batch = {
-  id: string;
-  remaining_ml: number;
-  produced_at: string;
-  use_by: string;
-  status: string;
-  recipe_versions: { recipes: { name: string } | null } | null;
-};
 type RawStock = {
   item_id: string;
   quantity: number;
@@ -22,10 +16,11 @@ type RawStock = {
   par_level: number;
   inventory_items: { name: string; unit: string; category: string } | null;
 };
-type Sales = { cups: number; revenue: number; cash: number; qris: number };
+type ProductSales = { product_name: string; cups: number; revenue: number; cash: number; qris: number };
+type Sales = { cups: number; revenue: number; cash: number; qris: number; products: ProductSales[] };
 type Health = { provider: string; status: string; last_successful_sync_at: string | null };
-type LoadErrors = { sales: boolean; batches: boolean; stock: boolean; health: boolean };
-const noErrors: LoadErrors = { sales: false, batches: false, stock: false, health: false };
+type LoadErrors = { sales: boolean; drinks: boolean; stock: boolean; health: boolean };
+const noErrors: LoadErrors = { sales: false, drinks: false, stock: false, health: false };
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const number = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 function time(value: string | number) {
@@ -34,7 +29,7 @@ function time(value: string | number) {
 
 export function OperatorHome({ locationId, onNavigate }: Props) {
   const [sales, setSales] = useState<Sales | null>(null);
-  const [batches, setBatches] = useState<Batch[] | null>(null);
+  const [drinkStock, setDrinkStock] = useState<DrinkStock[] | null>(null);
   const [rawStock, setRawStock] = useState<RawStock[] | null>(null);
   const [health, setHealth] = useState<Health[] | null>(null);
   const [errors, setErrors] = useState<LoadErrors>(noErrors);
@@ -45,8 +40,11 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
   const syncingRef = useRef(false);
   const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    if (controllerRef.current) return;
+  const load = useCallback(async (replaceInFlight = false) => {
+    if (controllerRef.current) {
+      if (!replaceInFlight) return false;
+      controllerRef.current.abort();
+    }
     const controller = new AbortController();
     controllerRef.current = controller;
     const requestId = ++requestIdRef.current;
@@ -56,25 +54,35 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
     try {
       const db = createClient();
       // Read each section independently; a slow POS pull cannot block inventory.
-      await Promise.all([
+      const [, stockUpdated] = await Promise.all([
         (async () => {
           try {
-            const result = await db.rpc("get_sales_rollup", { p_location_id: locationId, p_period: "day" }).abortSignal(controller.signal);
+            const result = await db.rpc("get_operator_daily_sales", { p_location_id: locationId }).abortSignal(controller.signal);
             if (result.error) throw result.error;
             if (requestId !== requestIdRef.current) return;
-            const rows = (result.data ?? []) as Array<{ cups: number; revenue: number; cash: number; qris: number }>;
-            setSales(rows.reduce((total, row) => ({ cups: total.cups + Number(row.cups), revenue: total.revenue + Number(row.revenue), cash: total.cash + Number(row.cash), qris: total.qris + Number(row.qris) }), { cups: 0, revenue: 0, cash: 0, qris: 0 }));
+            const products = (result.data ?? []) as ProductSales[];
+            const totals = products.reduce((total, row) => ({
+              cups: total.cups + Number(row.cups),
+              revenue: total.revenue + Number(row.revenue),
+              cash: total.cash + Number(row.cash),
+              qris: total.qris + Number(row.qris),
+            }), { cups: 0, revenue: 0, cash: 0, qris: 0 });
+            setSales({ ...totals, products });
             setErrors((previous) => ({ ...previous, sales: false }));
           } catch { if (requestId === requestIdRef.current) setErrors((previous) => ({ ...previous, sales: true })); }
         })(),
         (async () => {
           try {
-            const result = await db.from("production_batches").select("id,remaining_ml,produced_at,use_by,status,recipe_versions(recipes(name))").eq("location_id", locationId).in("status", ["open", "expired"]).gt("remaining_ml", 0).order("produced_at").abortSignal(controller.signal);
+            const result = await db.rpc("get_operator_drink_stock", { p_location_id: locationId }).abortSignal(controller.signal);
             if (result.error) throw result.error;
-            if (requestId !== requestIdRef.current) return;
-            setBatches((result.data ?? []) as unknown as Batch[]);
-            setErrors((previous) => ({ ...previous, batches: false }));
-          } catch { if (requestId === requestIdRef.current) setErrors((previous) => ({ ...previous, batches: true })); }
+            if (requestId !== requestIdRef.current) return false;
+            setDrinkStock((result.data ?? []) as DrinkStock[]);
+            setErrors((previous) => ({ ...previous, drinks: false }));
+            return true;
+          } catch {
+            if (requestId === requestIdRef.current) setErrors((previous) => ({ ...previous, drinks: true }));
+            return false;
+          }
         })(),
         (async () => {
           try {
@@ -96,8 +104,10 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
         })(),
       ]);
       if (requestId === requestIdRef.current) setReadAt(Date.now());
+      return stockUpdated;
     } catch {
-      if (requestId === requestIdRef.current) setErrors({ sales: true, batches: true, stock: true, health: true });
+      if (requestId === requestIdRef.current) setErrors({ sales: true, drinks: true, stock: true, health: true });
+      return false;
     } finally {
       window.clearTimeout(timeout);
       if (requestId === requestIdRef.current) {
@@ -110,7 +120,7 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
   useEffect(() => {
     let disposed = false;
     let syncController: AbortController | null = null;
-    setSales(null); setBatches(null); setRawStock(null); setHealth(null); setReadAt(null); setErrors(noErrors);
+    setSales(null); setDrinkStock(null); setRawStock(null); setHealth(null); setReadAt(null); setErrors(noErrors);
     void load();
     const sync = async () => {
       if (syncingRef.current) return;
@@ -141,90 +151,95 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
     };
   }, [load, locationId]);
 
-  const usable = useMemo(() => (batches ?? []).filter((batch) => batch.status === "open" && Number(batch.remaining_ml) > 0 && Date.parse(batch.produced_at) <= now && Date.parse(batch.use_by) > now), [batches, now]);
-  const expired = (batches ?? []).filter((batch) => batch.status === "expired" || Date.parse(batch.use_by) <= now);
-  const future = (batches ?? []).filter((batch) => batch.status === "open" && Date.parse(batch.produced_at) > now);
+  const availableStock = errors.drinks ? [] : drinkStock ?? [];
+  const recipeVersions = (drinkStock ?? []).map((drink) => ({
+    id: drink.recipe_version_id,
+    name: drink.name,
+    version: drink.recipe_version,
+  }));
+  const expiredProducts = availableStock.filter((drink) => drink.expired_batch_count > 0);
+  const expiredCount = expiredProducts.reduce((total, drink) => total + drink.expired_batch_count, 0);
+  const futureCount = availableStock.reduce((total, drink) => total + drink.future_batch_count, 0);
   const stockAlerts = (rawStock ?? []).filter((item) => Number(item.quantity) <= 0 || Number(item.quantity) <= Math.max(Number(item.safety_stock), Number(item.par_level)));
-  const drinksReady = useMemo(() => {
-    const grouped = new Map<string, { name: string; ml: number; batches: number; useBy: string }>();
-    for (const batch of usable) {
-      const name = batch.recipe_versions?.recipes?.name ?? "Produk";
-      const current = grouped.get(name) ?? { name, ml: 0, batches: 0, useBy: batch.use_by };
-      current.ml += Number(batch.remaining_ml);
-      current.batches += 1;
-      if (Date.parse(batch.use_by) < Date.parse(current.useBy)) current.useBy = batch.use_by;
-      grouped.set(name, current);
-    }
-    return [...grouped.values()];
-  }, [usable]);
-  const readyCups = drinksReady.reduce((total, drink) => total + Math.floor(drink.ml / 150), 0);
   const lastSyncTimes = (health ?? []).map((row) => Date.parse(row.last_successful_sync_at ?? "")).filter(Number.isFinite);
   const lastSync = lastSyncTimes.length ? Math.min(...lastSyncTimes) : null;
   const syncBehind = health?.length && (health.some((row) => row.status !== "healthy") || !lastSync || now - lastSync > 120_000);
   const anyError = Object.values(errors).some(Boolean);
-  const unknownStock = errors.stock || errors.batches;
+  const unknownStock = errors.stock || errors.drinks;
 
   const emptyStock = stockAlerts.filter((item) => Number(item.quantity) <= 0);
   const lowStock = stockAlerts.filter((item) => Number(item.quantity) > 0);
   const posNeedsCheck = Boolean(syncBehind) || (health !== null && health.length === 0);
-  const showAlerts = anyError || expired.length > 0 || future.length > 0 || stockAlerts.length > 0 || posNeedsCheck;
+  const showAlerts = anyError || expiredCount > 0 || futureCount > 0 || stockAlerts.length > 0 || posNeedsCheck;
   const posTitle = errors.health ? "Status Loyverse belum tersedia" : health === null ? "Memuat status Loyverse…" : !health.length ? "Loyverse belum terhubung" : syncBehind ? "Penjualan mungkin belum lengkap" : "Loyverse tersinkronisasi";
 
   return (
     <div className={`${styles.wrap} ${styles.home}`}>
-      <section className={styles.homeMetrics} aria-label="Ringkasan hari ini">
-        <article className={styles.homeRevenueCompact}>
-          <span>Omzet tercatat hari ini</span>
-          <strong>{sales ? rupiah.format(sales.revenue) : errors.sales ? "Tidak tersedia" : "Memuat…"}</strong>
-          <small>{errors.sales ? sales ? "Belum diperbarui · angka terakhir" : "Periksa koneksi dan perbarui" : "Sebelum pengembalian dana"}</small>
-        </article>
-        <article className={styles.homeMetricCompact}>
-          <span>Gelas tercatat</span>
-          <strong>{sales ? number.format(sales.cups) : "—"}</strong>
-          <small>Termasuk minuman gratis</small>
-        </article>
-        <article className={styles.homeMetricCompact}>
-          <span>Minuman tersedia</span>
-          <strong>{batches ? readyCups : "—"}<small> gelas</small></strong>
-          <small>{errors.batches ? "Belum terverifikasi" : "150 ml / gelas · cek cup & tutup"}</small>
-        </article>
+      <OperatorDrinkStock stock={drinkStock} unavailable={errors.drinks}>
+        {recipeVersions.length > 0 ? (
+          <OperatorActions
+            locationId={locationId}
+            recipeVersions={recipeVersions}
+            visibleKinds={["production"]}
+            onCommitted={async () => {
+              if (!await load(true)) throw new Error("Stok belum bisa diperbarui.");
+            }}
+          />
+        ) : null}
+      </OperatorDrinkStock>
+      <section className={styles.homeSalesToday} aria-labelledby="operator-sales-today">
+        <h2 id="operator-sales-today">Penjualan hari ini</h2>
+        <div className={styles.homeMetrics}>
+          <article className={styles.homeRevenueCompact}>
+            <span>Omzet</span>
+            <strong>{sales ? rupiah.format(sales.revenue) : "—"}</strong>
+          </article>
+          <article className={styles.homeMetricCompact}>
+            <span>Gelas tercatat</span>
+            <strong>{sales ? number.format(sales.cups) : "—"}</strong>
+          </article>
+        </div>
+        {errors.sales ? <p>Penjualan belum bisa diperbarui.</p> : null}
+        {sales?.products.length ? (
+          <ul className={styles.homeSalesProducts}>
+            {sales.products.map((product) => (
+              <li key={product.product_name} className={styles.row}>
+                <span>{product.product_name}</span>
+                <strong>{number.format(product.cups)} gelas</strong>
+              </li>
+            ))}
+          </ul>
+        ) : sales && !errors.sales ? <p>Belum ada penjualan tercatat hari ini.</p> : null}
       </section>
       <div className={styles.homeFreshness} aria-live="polite">
         <span>{refreshing ? "Memperbarui data…" : readAt ? `Diperiksa ${time(readAt)}` : anyError ? "Data belum berhasil dimuat." : "Memuat data lokasi…"}</span>
-        <button type="button" className={styles.taskButton} onClick={() => void load()} disabled={refreshing}>{refreshing ? "Memuat…" : "Perbarui"}</button>
+        {anyError || posNeedsCheck ? (
+          <button type="button" className={styles.taskButton} onClick={() => void load()} disabled={refreshing}>Perbarui</button>
+        ) : null}
       </div>
       {showAlerts ? (
         <details className={styles.homeAlertDetails} aria-label="Perlu ditangani">
           <summary>
             <span className={styles.homeAlertSummary} aria-live="polite">
-              {expired.length > 0 ? <strong>{expired.length} batch kedaluwarsa. Jangan dijual.</strong> : null}
+              {expiredCount > 0 ? <strong>{expiredCount} batch kedaluwarsa. Jangan dijual.</strong> : null}
               {unknownStock ? <span>Stok belum terverifikasi.</span> : null}
               {emptyStock.length > 0 ? <span>{emptyStock.length} bahan / kemasan habis.</span> : null}
               {lowStock.length > 0 ? <span>{lowStock.length} stok menipis.</span> : null}
-              {future.length > 0 ? <span>{future.length} waktu batch perlu dicek.</span> : null}
+              {futureCount > 0 ? <span>{futureCount} waktu batch perlu dicek.</span> : null}
               {errors.sales || errors.health || posNeedsCheck ? <span>Penjualan perlu diperiksa.</span> : null}
             </span>
             <span className={styles.homeDetailHint}>Detail</span>
           </summary>
           <div className={styles.homeAlertBody}>
             {anyError ? <div className={styles.homeAlertRow} role="alert"><div><strong>Sebagian data belum dapat diperbarui.</strong><p>{unknownStock ? "Status stok belum dapat dipastikan. Periksa kembali sebelum menyiapkan atau menjual minuman." : "Angka terakhir yang tersedia tetap ditampilkan. Coba perbarui lagi."}</p></div></div> : null}
-            {expired.length > 0 ? <div className={styles.homeAlertRow}><div><strong>{expired.length} batch kedaluwarsa</strong><p>{expired.map((batch) => `${batch.recipe_versions?.recipes?.name ?? "Produk"} · ${number.format(Number(batch.remaining_ml))} ml`).join("; ")}. Pisahkan dan catat sebagai terbuang.</p></div>{onNavigate ? <button type="button" className={styles.taskButton} onClick={() => onNavigate("Stok")}>Buka stok</button> : null}</div> : null}
-            {future.length > 0 ? <div className={styles.homeAlertRow}><div><strong>Waktu produksi belum sesuai</strong><p>{future.length} batch bertanggal mendatang, sehingga belum dihitung sebagai minuman tersedia.</p></div></div> : null}
+            {expiredCount > 0 ? <div className={styles.homeAlertRow}><div><strong>Batch kedaluwarsa</strong><p>{expiredProducts.map((drink) => `${drink.name} · ${drink.expired_batch_count} batch`).join(", ")}. Pisahkan dan keluarkan dari stok setelah dibuang.</p></div>{onNavigate ? <button type="button" className={styles.taskButton} onClick={() => onNavigate("Stok")}>Buka stok</button> : null}</div> : null}
+            {futureCount > 0 ? <div className={styles.homeAlertRow}><div><strong>Waktu produksi perlu dicek</strong><p>{futureCount} batch tercatat dengan waktu produksi yang belum tiba.</p></div></div> : null}
             {stockAlerts.map((item) => <div className={styles.homeAlertRow} key={item.item_id}><div><strong>{item.inventory_items?.name ?? "Bahan"} {Number(item.quantity) <= 0 ? "habis" : "menipis"}</strong><p>Sisa {number.format(Number(item.quantity))} {item.inventory_items?.unit}. Periksa stok fisik dan kebutuhan bahan.</p></div><span className={Number(item.quantity) <= 0 ? styles.homeEmptyTag : styles.homeLowTag}>{Number(item.quantity) <= 0 ? "Habis" : "Menipis"}</span></div>)}
             {errors.sales || errors.health || posNeedsCheck ? <div className={styles.homeAlertRow}><div><strong>{posTitle}</strong><p>{lastSync ? `Sinkronisasi berhasil terakhir ${time(lastSync)}.` : "Belum ada sinkronisasi berhasil yang dapat ditampilkan."} Periksa sebelum tutup hari.</p></div></div> : null}
           </div>
         </details>
       ) : null}
-      {onNavigate ? <nav className={styles.homeActions} aria-label="Aksi cepat"><button type="button" onClick={() => onNavigate("Produksi")}><strong>Buat batch</strong><span>900 ml · 6 gelas</span></button><button type="button" onClick={() => onNavigate("Stok")}><strong>Kelola stok</strong><span>Terima, hitung, terbuang</span></button></nav> : null}
       <OperatorCashDay compact locationId={locationId} onCommitted={() => { void load(); }} />
-      <details className={styles.homeDetails} aria-label="Minuman tersedia">
-        <summary><span>Minuman per menu</span><small>{batches ? `${readyCups} gelas tersedia` : "Belum dimuat"}</small></summary>
-        <div className={styles.homeDetailsBody}>
-          <p className={styles.homeSecondaryNote}>Porsi 150 ml. Periksa cup dan tutup sebelum menjual.</p>
-          {errors.batches ? <p className={styles.warning}>Data batch belum diperbarui. Jumlah minuman perlu diperiksa kembali.</p> : null}
-          {!batches ? <p className={styles.empty}>{errors.batches ? "Data batch tidak tersedia." : "Memuat minuman…"}</p> : drinksReady.length ? drinksReady.map((drink) => <div className={styles.row} key={drink.name}><div><strong>{drink.name}</strong><small>{number.format(drink.ml)} ml · sisa di luar porsi {number.format(drink.ml % 150)} ml</small><small>Gunakan sebelum {time(drink.useBy)}</small></div><div className={styles.quantity}><strong>{Math.floor(drink.ml / 150)} gelas</strong><small>{drink.batches} batch · FIFO</small></div></div>) : <div className={styles.empty}>Belum ada minuman tersedia. Siapkan bahan, lalu catat produksi.</div>}
-        </div>
-      </details>
       <details className={styles.homeDetails} aria-label="Bahan dan kemasan">
         <summary><span>Bahan & kemasan</span><small>{rawStock ? `${rawStock.length} item` : "Belum dimuat"}</small></summary>
         <div className={styles.homeDetailsBody}>

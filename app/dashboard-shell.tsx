@@ -63,7 +63,7 @@ const operator: Record<string, Section> = {
         "Belum ada data",
         "Aktif setelah sinkronisasi POS",
       ],
-      ["Batch siap jual", "Belum ada batch", "Produksi tercatat per 900 ml"],
+      ["Batch siap jual", "Belum ada batch", "Jumlah batch siap jual"],
       ["Status stok", "Belum ada data", "Stok fisik diperbarui melalui opname"],
     ],
   },
@@ -84,7 +84,7 @@ const operator: Record<string, Section> = {
   },
   Produksi: {
     kicker: "PRODUKSI",
-    title: "Batch 900 ml dan FIFO.",
+    title: "Catat produksi minuman.",
     description:
       "Produksi memakai Resep Master aktif, mengurangi bahan baku, lalu membuat batch siap jual.",
     metrics: [
@@ -126,7 +126,7 @@ const operator: Record<string, Section> = {
     description:
       "Perubahan resep dilakukan oleh Kawansela Master. Riwayat batch sebelumnya tidak berubah.",
     metrics: [
-      ["Resep aktif", "Belum ada resep", "Standar produksi per 900 ml"],
+      ["Resep aktif", "Belum ada resep", "Takaran produksi per batch"],
       ["Versi", "—", "Riwayat tersimpan per batch"],
       ["COGS", "—", "Dihitung dari batch dan kemasan"],
     ],
