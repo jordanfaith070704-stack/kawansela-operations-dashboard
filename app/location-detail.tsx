@@ -15,13 +15,6 @@ type Location = {
   is_active: boolean;
   opening_date: string | null;
 };
-type Connection = {
-  connection_name: string;
-  status: string;
-  external_store_id: string | null;
-  last_successful_sync_at: string | null;
-  last_error: string | null;
-};
 type InventoryRow = {
   item_id: string;
   quantity: number;
@@ -52,16 +45,13 @@ export function LocationDetail({
   location,
   onBack,
   onArchived,
-  onConfigurePos,
 }: {
   location: Location;
   onBack: () => void;
   onArchived: () => void;
-  onConfigurePos: () => void;
 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [connections, setConnections] = useState<Connection[]>([]);
   const [inventory, setInventory] = useState<InventoryRow[]>([]);
   const [batch, setBatch] = useState({ count: 0, remainingMl: 0 });
   const [qris, setQris] = useState<{ provider: string; reference: string | null } | null>(null);
@@ -76,13 +66,8 @@ export function LocationDetail({
     setLoading(true);
     setError("");
     const db = createClient();
-    const [connectionResult, inventoryResult, catalogResult, batchResult, paymentResult, closeResult] =
+    const [inventoryResult, catalogResult, batchResult, paymentResult, closeResult] =
       await Promise.all([
-        db
-          .from("pos_connections")
-          .select("connection_name,status,external_store_id,last_successful_sync_at,last_error")
-          .eq("location_id", location.id)
-          .eq("is_active", true),
         db
           .from("location_inventory")
           .select("item_id,quantity,par_level,lead_days")
@@ -92,7 +77,10 @@ export function LocationDetail({
           .from("production_batches")
           .select("remaining_ml")
           .eq("location_id", location.id)
-          .eq("status", "open"),
+          .eq("status", "open")
+          .gt("remaining_ml", 0)
+          .lte("produced_at", new Date().toISOString())
+          .gt("use_by", new Date().toISOString()),
         db
           .from("payment_profiles")
           .select("provider,static_qris_reference")
@@ -107,13 +95,12 @@ export function LocationDetail({
           .limit(1)
           .maybeSingle(),
       ]);
-    const firstError = [connectionResult, inventoryResult, catalogResult, batchResult, paymentResult, closeResult]
+    const firstError = [inventoryResult, catalogResult, batchResult, paymentResult, closeResult]
       .map((result) => result.error)
       .find(Boolean);
     if (firstError) {
       setError("Ringkasan cart belum dapat dimuat. Coba muat ulang.");
     } else {
-      setConnections((connectionResult.data ?? []) as Connection[]);
       const locationRows = inventoryResult.data ?? [];
       const catalogRows = (catalogResult.data ?? []) as CatalogItem[];
       const combined = catalogRows.map((item) => {
@@ -152,61 +139,26 @@ export function LocationDetail({
 
   useEffect(() => {
     void load();
-  }, [load]);
-  useEffect(() => {
-    const sync = async () => {
-      try {
-        await fetch("/api/loyverse/sync", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ locationId: location.id }),
-        });
-      } catch {
-        // The connection status already exposes the last real provider error.
-      } finally {
-        // Operator actions are stored independently from Loyverse. Always
-        // refresh Master data even while the POS provider is unavailable.
-        await load();
-      }
-    };
-    void sync();
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void sync();
+      if (document.visibilityState === "visible") void load();
     }, 15_000);
     const onVisible = () => {
-      if (document.visibilityState === "visible") void sync();
+      if (document.visibilityState === "visible") void load();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [load, location.id]);
+  }, [load]);
 
   const lowStock = useMemo(
     () => inventory.filter((row) => row.par_level > 0 && row.quantity <= row.par_level),
     [inventory],
   );
-  const connection = connections[0];
-  const posLabel = !connection
-    ? "Belum terhubung"
-    : connection.status === "healthy"
-      ? "Terhubung"
-      : "Perlu perhatian";
-  const qrisLabel = qris
-    ? qris.provider.replaceAll("_", " ").toUpperCase()
-    : connection?.external_store_id
-      ? "VIA LOYVERSE"
-      : "BELUM ADA";
-  const qrisSummary = qris
-    ? "Dikonfigurasi"
-    : connection?.external_store_id
-      ? "Tersedia via Loyverse"
-      : "Belum tersedia";
-  const qrisDetail = qris?.reference
-    ?? (connection?.external_store_id
-      ? "Pembayaran Card di Loyverse dicatat sebagai QRIS"
-      : "Hubungkan Loyverse atau tambahkan QRIS manual");
+  const qrisLabel = qris ? qris.provider.replaceAll("_", " ").toUpperCase() : "MANUAL";
+  const qrisSummary = qris ? "Dikonfigurasi" : "Dicatat manual";
+  const qrisDetail = qris?.reference ?? "Operator mencatat pembayaran yang telah diterima.";
   const closeLabel = !reconciliation?.closed_at
     ? "Belum ditutup"
     : reconciliation.invalidated_at
@@ -279,15 +231,6 @@ export function LocationDetail({
 
       <section className={styles.metrics} aria-busy={loading}>
         <article>
-          <span>LOYVERSE</span>
-          <strong>{loading ? "—" : posLabel}</strong>
-          <small>
-            {connection?.last_successful_sync_at
-              ? `Sinkronisasi ${new Date(connection.last_successful_sync_at).toLocaleString("id-ID", { timeZone: location.timezone })}`
-              : "Belum ada sinkronisasi"}
-          </small>
-        </article>
-        <article>
           <span>QRIS</span>
           <strong>{loading ? "—" : qrisSummary}</strong>
           <small>{qrisDetail}</small>
@@ -306,19 +249,12 @@ export function LocationDetail({
 
       <section className={styles.statusGrid}>
         <article className={styles.panel}>
-          <div className={styles.panelHeading}>
-            <h3>Status operasional</h3>
-            <button type="button" className={styles.configure} onClick={onConfigurePos}>
-              Ganti access token
-            </button>
-          </div>
+          <h3>Status operasional</h3>
           <dl>
-            <div><dt>POS</dt><dd>{posLabel}</dd></div>
-            <div><dt>ID gerai</dt><dd>{connection?.external_store_id ?? "—"}</dd></div>
+            <div><dt>Kasir</dt><dd>{location.is_active ? "Aktif" : "Nonaktif"}</dd></div>
             <div><dt>QRIS</dt><dd>{qrisLabel}</dd></div>
             <div><dt>Tutup hari terakhir</dt><dd>{closeLabel}</dd></div>
           </dl>
-          {connection?.last_error ? <p className={styles.warning}>{connection.last_error}</p> : null}
         </article>
         <article className={styles.panel}>
           <h3>Rekonsiliasi terakhir</h3>
@@ -389,7 +325,7 @@ export function LocationDetail({
 
       <section className={styles.sales}>
         <div className={styles.sectionLabel}>PENJUALAN CART</div>
-        <SalesView locationId={location.id} autoSync={false} />
+        <SalesView locationId={location.id} />
       </section>
 
       <section className={styles.panel}>

@@ -14,7 +14,7 @@ export default async function Dashboard() {
 
   const { data: membership } = await supabase
     .from("memberships")
-    .select("role, locations(id, name, city, code, is_active)")
+    .select("role, locations(id, name, city, code, is_active, timezone)")
     .eq("user_id", claims.claims.sub)
     .maybeSingle();
 
@@ -49,6 +49,8 @@ export default async function Dashboard() {
   return (
     <DashboardShell
       master={master}
+      operatorId={master ? undefined : claims.claims.sub}
+      locationTimeZone={master ? undefined : location?.timezone}
       locationId={master ? null : (location?.id ?? null)}
       locationName={
         master ? "Kawansela Master" : (location?.name ?? "Lokasi Kawansela")

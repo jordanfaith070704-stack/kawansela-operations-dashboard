@@ -55,7 +55,7 @@ export function PaymentProfiles({ locations }: { locations: Location[] }) {
         <span>PEMBAYARAN</span>
         <h3>QRIS per lokasi</h3>
         <p>
-          Profil pembayaran terpisah dari akun Loyverse. QRIS statis tetap dapat
+          Atur profil pembayaran setiap gerobak. QRIS statis dapat
           digunakan.
         </p>
       </div>

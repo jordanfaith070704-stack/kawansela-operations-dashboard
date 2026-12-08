@@ -111,6 +111,24 @@
 .conversionError { border-color: #cf9d8d; background: #fff0eb; color: #76281b; }
 
 .card:disabled { cursor: not-allowed; opacity: .55; }
-.card[data-kind="discard"] { min-height: 48px; }
+
+.expiryShortcut { margin-bottom: 12px; }
+.discardPicker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.discardPicker legend { margin-bottom: 6px; padding: 0; font-size: 15px; font-weight: 700; }
+.discardList { display: grid; gap: 6px; max-height: min(40dvh, 300px); overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
+.fields .discardRow {
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #d7ccbb);
+  border-radius: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.fields .discardRow:has(input:checked) { background: #e8eee3; border-color: #9bb39a; }
+.fields .discardRow input { width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--green, #244d36); }
+.card[data-kind="discard"], .card[data-kind="adjust_batch"], .card[data-kind="adjust_ingredient"] { min-height: 48px; }
+.formFooter > button:only-child { grid-column: 1 / -1; }
 .fields details > summary { color: var(--green, #244d36); cursor: pointer; padding: 10px 0; }
 .fields details > label { margin-top: 8px; }

@@ -405,3 +405,35 @@
 .homeSalesProducts { list-style: none; padding: 0; margin: 8px 0 0; }
 .homeSalesProducts li > span { min-width: 0; overflow-wrap: anywhere; }
 .homeSalesProducts li > strong { flex: none; }
+
+.homeBusinessDay {
+  display: block;
+  margin: 0 2px;
+  color: var(--home-muted);
+  font-size: .875rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.homeReportLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: 0;
+  color: var(--home-green);
+  background: transparent;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 750;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.homeReportLink:focus-visible {
+  outline: 2px solid var(--home-green);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

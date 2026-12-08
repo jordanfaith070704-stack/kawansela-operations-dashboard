@@ -74,14 +74,12 @@
 .navButton:focus-visible,
 .accountButton:focus-visible,
 .mobileNav button:focus-visible,
-.bottomNav button:focus-visible,
 .operatorTabs button:focus-visible,
 .masterBack:focus-visible { outline: 3px solid #244d36; outline-offset: 3px; }
 .main { max-width: 1500px; min-width: 0; margin: auto; padding: 28px; }
 .pageBar { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
 .kicker { font-size: 13px; line-height: 1.4; letter-spacing: .035em; font-weight: 750; color: var(--muted, #605a4f); }
 .title { font: 800 32px/1.15 Arial, Helvetica, sans-serif; letter-spacing: -.9px; margin: 5px 0 0; overflow-wrap: anywhere; }
-.sync { max-width: 100%; font-size: 13px; line-height: 1.45; color: var(--muted, #605a4f); border: 1px solid var(--line, #d7ccbb); border-radius: 10px; padding: 8px 11px; background: var(--paper, #fffcf6); overflow-wrap: anywhere; }
 .lead { background: var(--paper, #fffcf6); border: 1px solid var(--line, #d7ccbb); border-radius: 16px; padding: 22px; max-width: 780px; }
 .lead h2 { font: 800 25px/1.2 Arial, Helvetica, sans-serif; letter-spacing: -.6px; margin: 5px 0 9px; }
 .lead p { margin: 0; color: var(--muted, #605a4f); font-size: 16px; line-height: 1.6; }
@@ -92,17 +90,11 @@
 .panelNote { font-size: 14px; line-height: 1.5; color: var(--muted, #605a4f); overflow-wrap: anywhere; }
 .empty { margin-top: 14px; border: 1px dashed #b7a890; border-radius: 14px; padding: 20px; background: #fffcf6; color: var(--muted, #605a4f); font-size: 15px; line-height: 1.6; }
 .mobileNav { display: none; }
-.bottomNav { position: fixed; z-index: 40; bottom: 0; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; width: min(100%, 760px); padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: #fffcf6; border: 1px solid var(--line, #d7ccbb); border-bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -5px 20px #15181108; }
-.bottomNav button { min-width: 0; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 12px; padding: 7px 3px; background: transparent; color: var(--muted, #605a4f); font: 700 14px/1.25 Arial, Helvetica, sans-serif; text-align: center; cursor: pointer; }
-.bottomNav button svg { width: 22px; height: 22px; flex: none; }
-.bottomNav button[aria-current="page"],
-.bottomNav button[aria-pressed="true"],
-.bottomNav button.bottomNavActive { background: #244d36; color: #fff; }
 .operatorShell .header,
 .mobileHeader { grid-template-columns: minmax(0, 1fr) auto; }
 .operatorShell .nav,
 .operatorShell .mobileNav { display: none; }
-.operatorShell .main { max-width: 760px; padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
+.operatorShell .main { max-width: 760px; padding-bottom: calc(44px + env(safe-area-inset-bottom)); }
 .operatorShell .pageBar { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .operatorContext { font-size: 14px; }
 .operatorTabs { display: flex; gap: 8px; margin: 0 0 18px; padding: 4px 0; flex-wrap: wrap; }
@@ -127,20 +119,26 @@
   .account { font-size: 13px; gap: 5px; max-width: 155px; }
   .accountButton { font-size: 14px; padding-inline: 10px; }
   .main { padding: 20px 16px 44px; }
-  .operatorShell .main { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
   .context { padding: 9px 16px; gap: 4px; }
   .mobileNav { padding-inline: 16px; }
   .title { font-size: 27px; }
   .lead { padding: 18px; }
   .grid { grid-template-columns: minmax(0, 1fr); }
-  .bottomNav { border-left: 0; border-right: 0; border-radius: 0; padding-inline: 7px; }
-  .bottomNav button { padding-inline: 1px; }
   .operatorTabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
   .operatorTabs button { min-width: 0; padding-inline: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .app *, .app *::before, .app *::after { scroll-behavior: auto; transition: none; } }
 
-/* Keep the operator's task title and sync summary compact on narrow screens. */
+
 .operatorShell .pageBar { flex-direction:row; align-items:center; gap:12px; margin-bottom:16px; }
 .operatorShell .pageBar > div { min-width:0; }
-.operatorShell .pageBar .sync { max-width:56%; font-size:.875rem; }
+
+.operatorShell .brand { display: grid; gap: 4px; }
+.operatorLocation {
+  overflow: hidden;
+  color: var(--muted);
+  font: 700 .8125rem/1.25 Arial, Helvetica, sans-serif;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

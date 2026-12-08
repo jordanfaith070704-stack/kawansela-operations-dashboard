@@ -8,13 +8,19 @@ import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-home.module.css";
 
 type View = "Produksi" | "Stok" | "Resep" | "Tutup Hari";
-type MasterItem = { id: string; name: string; unit: string };
+type StockSection = "drinks" | "supplies";
+type StockUnit = "L" | null;
+type InventoryStockOptions = {
+  operator_stock_tracked: boolean;
+  operator_stock_unit: StockUnit;
+};
+type MasterItem = { id: string; name: string; unit: string; operatorStockUnit: StockUnit };
 type Inventory = {
   item_id: string;
   quantity: number;
   par_level: number;
   safety_stock: number;
-  inventory_items: { name: string; unit: string; category: string } | null;
+  inventory_items: ({ name: string; unit: string; category: string } & InventoryStockOptions) | null;
 };
 type Recipe = {
   id: string;
@@ -79,7 +85,11 @@ type CashDaySummary = {
   income_total: number;
   expense_total: number;
 };
-type OpnameLine = { system_quantity: number; physical_quantity: number; inventory_items: { name: string; unit: string } | null };
+type OpnameLine = {
+  system_quantity: number;
+  physical_quantity: number;
+  inventory_items: ({ name: string; unit: string } & InventoryStockOptions) | null;
+};
 const batchDate = new Intl.DateTimeFormat("id-ID", {
   timeZone: "Asia/Jakarta",
   day: "numeric",
@@ -87,7 +97,9 @@ const batchDate = new Intl.DateTimeFormat("id-ID", {
   hour: "2-digit",
   minute: "2-digit",
 });
+const stockDate = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "full" });
 const quantity = new Intl.NumberFormat("id-ID");
+const liters = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 6 });
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 function jakartaParts() {
   return Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((part) => [part.type, part.value]));
@@ -95,6 +107,36 @@ function jakartaParts() {
 function todayInJakarta() { const p = jakartaParts(); return `${p.year}-${p.month}-${p.day}`; }
 function todayStartInJakarta() { const p = jakartaParts(); return new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), -7)); }
 function formatWib(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }); }
+
+function displayStockQuantity(value: number, item: Pick<InventoryStockOptions, "operator_stock_unit"> & { unit: string } | null) {
+  if (item?.operator_stock_unit === "L") return `${liters.format(value / 1000)} L`;
+  return item ? `${quantity.format(value)} ${item.unit}` : quantity.format(value);
+}
+
+async function readPreparedBatches(db: ReturnType<typeof createClient>, locationId: string) {
+  const pageSize = 500;
+  const batches: Batch[] = [];
+  let afterId: string | undefined;
+  for (;;) {
+    let query = db
+      .from("production_batches")
+      .select("id,initial_ml,remaining_ml,produced_at,use_by,status,recipe_versions(recipes(name))")
+      .eq("location_id", locationId)
+      .in("status", ["open", "expired"])
+      .gt("remaining_ml", 0)
+      .order("id")
+      .limit(pageSize);
+    if (afterId) query = query.gt("id", afterId);
+    const result = await query;
+    if (result.error) return { data: [], error: result.error };
+    const page = (result.data ?? []) as unknown as Batch[];
+    batches.push(...page);
+    if (page.length < pageSize) break;
+    afterId = page[page.length - 1].id;
+  }
+  batches.sort((first, second) => Date.parse(first.produced_at) - Date.parse(second.produced_at) || first.id.localeCompare(second.id));
+  return { data: batches, error: null };
+}
 
 export function OperatorOperations({
   view,
@@ -105,6 +147,7 @@ export function OperatorOperations({
   locationId: string;
   onNavigate?: (view: View) => void;
 }) {
+  const [stockSection, setStockSection] = useState<StockSection>("drinks");
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -123,8 +166,6 @@ export function OperatorOperations({
   const [cashDay, setCashDay] = useState<CashDaySummary | null>(null);
   const [cashDayUnavailable, setCashDayUnavailable] = useState(false);
   const [closeError, setCloseError] = useState(false);
-  const [syncNeedsReview, setSyncNeedsReview] = useState(true);
-  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
@@ -161,12 +202,12 @@ export function OperatorOperations({
         const dayStart = todayStartInJakarta();
         const businessDate = todayInJakarta();
         const dayEnd = new Date(dayStart.getTime() + 86_400_000);
-        const [inventoryResult, recipeResult, batchResult, itemResult, salesResult, countResult, reconciliationResult, batchAuditResult, productionRecapResult, healthResult, cashDayResult] =
+        const [inventoryResult, recipeResult, batchResult, itemResult, salesResult, countResult, reconciliationResult, batchAuditResult, productionRecapResult, cashDayResult] =
           await Promise.all([
             db
               .from("location_inventory")
               .select(
-                "item_id,quantity,par_level,safety_stock,inventory_items(name,unit,category)",
+                "item_id,quantity,par_level,safety_stock,inventory_items(name,unit,category,operator_stock_tracked,operator_stock_unit)",
               )
               .eq("location_id", locationId),
             db
@@ -175,19 +216,10 @@ export function OperatorOperations({
                 "id,name,selling_price,active_version,recipe_versions(id,version,batch_ml,serving_ml,carry_days,note,recipe_version_lines(quantity,inventory_items(name,unit,standard_unit_cost)))",
               )
               .order("name"),
-            db
-              .from("production_batches")
-              .select(
-                "id,initial_ml,remaining_ml,produced_at,use_by,status,recipe_versions(recipes(name))",
-              )
-              .eq("location_id", locationId)
-              .in("status", ["open", "expired"])
-              .gt("remaining_ml", 0)
-              .order("produced_at", { ascending: true })
-              .order("id"),
-            db.from("inventory_items").select("id,name,unit").order("name"),
+            readPreparedBatches(db, locationId),
+            db.from("inventory_items").select("id,name,unit,operator_stock_tracked,operator_stock_unit").order("name"),
             db.from("sales").select("id,total,payment_method").eq("location_id", locationId).gte("occurred_at", dayStart.toISOString()).lt("occurred_at", dayEnd.toISOString()),
-            db.from("stock_counts").select("id,stock_count_lines(system_quantity,physical_quantity,inventory_items(name,unit))").eq("location_id", locationId).gte("counted_at", dayStart.toISOString()).lt("counted_at", dayEnd.toISOString()).order("counted_at", { ascending: false }).limit(1).maybeSingle(),
+            db.from("stock_counts").select("id,stock_count_lines(system_quantity,physical_quantity,inventory_items(name,unit,operator_stock_tracked,operator_stock_unit))").eq("location_id", locationId).gte("counted_at", dayStart.toISOString()).lt("counted_at", dayEnd.toISOString()).order("counted_at", { ascending: false }).limit(1).maybeSingle(),
             db.from("daily_reconciliations").select("closed_at,invalidated_at,invalidation_reason,expected_cash,expected_qris,actual_cash,actual_qris,cash_variance,qris_variance").eq("location_id", locationId).eq("business_date", businessDate).maybeSingle(),
             db
               .from("audit_logs")
@@ -200,7 +232,6 @@ export function OperatorOperations({
               p_location_id: locationId,
               p_period: productionPeriod,
             }),
-            db.rpc("get_pos_health", { p_location_id: locationId }),
             db.rpc("get_operator_cash_day", { p_location_id: locationId, p_business_date: null }),
           ]);
         if (!active) return;
@@ -213,9 +244,10 @@ export function OperatorOperations({
             "Data operasional tidak dapat dimuat. Jangan gunakan data ini sampai koneksi pulih.",
           );
         }
-        setInventory((inventoryResult.data ?? []) as unknown as Inventory[]);
+        const inventoryRows = (inventoryResult.data ?? []) as unknown as Inventory[];
+        setInventory(inventoryRows.filter((item) => item.inventory_items?.operator_stock_tracked !== false));
         setRecipes((recipeResult.data ?? []) as unknown as Recipe[]);
-        setBatches((batchResult.data ?? []) as unknown as Batch[]);
+        setBatches(batchResult.data);
         setBatchesError(Boolean(batchResult.error));
         setBatchAudits((batchAuditResult.data ?? []) as BatchAudit[]);
         setHistoryError(Boolean(batchAuditResult.error));
@@ -230,7 +262,10 @@ export function OperatorOperations({
           ready_ml: Number(recap.ready_ml),
         } : null);
         setProductionRecapError(Boolean(productionRecapResult.error));
-        setMasterItems((itemResult.data ?? []) as MasterItem[]);
+        const catalogRows = (itemResult.data ?? []) as (Omit<MasterItem, "operatorStockUnit"> & InventoryStockOptions)[];
+        setMasterItems(catalogRows
+          .filter((item) => item.operator_stock_tracked !== false)
+          .map(({ id, name, unit, operator_stock_unit }) => ({ id, name, unit, operatorStockUnit: operator_stock_unit })));
         const unavailableCashSchema = cashDayResult.error?.code === "PGRST202" || cashDayResult.error?.code === "42883";
         setCashDayUnavailable(unavailableCashSchema);
         const cashSummary = cashDayResult.data as CashDaySummary | null;
@@ -242,10 +277,6 @@ export function OperatorOperations({
           expense_total: Number(cashSummary.expense_total),
         });
         setCloseError(Boolean(salesResult.error || countResult.error || reconciliationResult.error || (cashDayResult.error && !unavailableCashSchema) || (!cashDayResult.error && !validCashSummary)));
-        const health = (healthResult.data ?? []) as Array<{ provider: string; status: string; last_successful_sync_at: string | null }>;
-        const loyverseHealth = health.filter((item) => item.provider === "loyverse");
-        setSyncNeedsReview(Boolean(healthResult.error) || !loyverseHealth.length || loyverseHealth.some((item) => { const syncedAt = new Date(item.last_successful_sync_at ?? "").getTime(); return item.status !== "healthy" || !Number.isFinite(syncedAt) || Date.now() - syncedAt > 5 * 60_000; }));
-        setLastSyncAt(loyverseHealth[0]?.last_successful_sync_at ?? null);
         const sales = (salesResult.data ?? []) as Array<{ total: number; payment_method: string }>;
         setTodayPayments(sales.reduce((totals, sale) => ({
           cash: totals.cash + (sale.payment_method === "cash" ? Number(sale.total) : 0),
@@ -254,13 +285,13 @@ export function OperatorOperations({
           otherCount: totals.otherCount + (!["cash", "qris_static", "qris_provider"].includes(sale.payment_method) ? 1 : 0),
         }), { cash: 0, qris: 0, other: 0, otherCount: 0 }));
         const reconciliation = reconciliationResult.data as { closed_at: string | null; invalidated_at: string | null; invalidation_reason: string | null; expected_cash: number; expected_qris: number; actual_cash: number | null; actual_qris: number | null; cash_variance: number | null; qris_variance: number | null } | null;
-        setLastOpname(((countResult.data as { stock_count_lines?: OpnameLine[] } | null)?.stock_count_lines ?? []) as OpnameLine[]);
+        const stockCount = countResult.data as unknown as { stock_count_lines?: OpnameLine[] } | null;
+        setLastOpname((stockCount?.stock_count_lines ?? []).filter((line) => line.inventory_items?.operator_stock_tracked !== false));
         setCloseStatus({ sales: sales.length, counted: Boolean(countResult.data), reconciled: Boolean(reconciliation), closed: Boolean(reconciliation?.closed_at), invalidated: Boolean(reconciliation?.invalidated_at), invalidationReason: reconciliation?.invalidation_reason ?? null, expectedCash: Number(reconciliation?.expected_cash ?? 0), expectedQris: Number(reconciliation?.expected_qris ?? 0), actualCash: reconciliation?.actual_cash ?? null, actualQris: reconciliation?.actual_qris ?? null, cashVariance: reconciliation?.cash_variance ?? null, qrisVariance: reconciliation?.qris_variance ?? null });
       } catch {
         if (active) {
           setError("Koneksi terputus. Data belum dapat diperbarui; coba lagi sebelum mencatat aktivitas.");
           setCloseError(true);
-          setSyncNeedsReview(true);
         }
       } finally {
         if (active) setLoading(false);
@@ -292,6 +323,7 @@ export function OperatorOperations({
             id: item.item_id,
             name: item.inventory_items.name,
             unit: item.inventory_items.unit,
+            operatorStockUnit: item.inventory_items.operator_stock_unit,
             systemQuantity: Number(item.quantity),
           },
         ]
@@ -464,76 +496,101 @@ export function OperatorOperations({
   if (view === "Stok")
     return (
       <div className={styles.wrap}>
-        {productionStock}
-        <details className={styles.homeDetails} key="manage-batches">
-          <summary>
-            <span>Kelola batch</span>
-            {expiredCount > 0 ? <small>{quantity.format(expiredCount)} kedaluwarsa</small> : null}
-          </summary>
-          <div className={styles.homeDetailsBody}>
-            {batchesError ? (
-              <div className={styles.warning}><span role="status">Batch belum dapat dimuat.</span> <button className={styles.taskButton} type="button" onClick={refresh}>Coba lagi</button></div>
-            ) : preparedBatches.length ? (
-              <p className={styles.homeSecondaryNote}>Keluarkan sisa batch yang sudah dibuang. Batch kedaluwarsa ditampilkan lebih dulu.</p>
-            ) : (
-              <p className={styles.homeSecondaryNote}>{loading ? "Memuat batch…" : "Tidak ada batch untuk dikelola."}</p>
-            )}
+        <time className={styles.homeSecondaryNote} dateTime={todayInJakarta()}>{stockDate.format(now)}</time>
+        <nav className={styles.taskTabs} aria-label="Jenis stok">
+          <button type="button" aria-pressed={stockSection === "drinks"} onClick={() => setStockSection("drinks")}>
+            Minuman
+          </button>
+          <button type="button" aria-pressed={stockSection === "supplies"} onClick={() => setStockSection("supplies")}>
+            Bahan &amp; kemasan
+          </button>
+        </nav>
+        {stockSection === "drinks" ? (
+          <>
+            {productionStock}
+            <details className={styles.homeDetails} key="manage-batches">
+              <summary>
+                <span>Kelola batch</span>
+                {expiredCount > 0 ? <small>{quantity.format(expiredCount)} kedaluwarsa</small> : null}
+              </summary>
+              <div className={styles.homeDetailsBody}>
+                {batchesError ? (
+                  <div className={styles.warning}><span role="status">Batch belum dapat dimuat.</span> <button className={styles.taskButton} type="button" onClick={refresh}>Coba lagi</button></div>
+                ) : preparedBatches.length ? (
+                  <p className={styles.homeSecondaryNote}>Batch kedaluwarsa ditampilkan lebih dulu saat memilih batch untuk dikeluarkan.</p>
+                ) : (
+                  <p className={styles.homeSecondaryNote}>{loading ? "Memuat batch…" : "Belum ada batch yang bisa dikeluarkan."}</p>
+                )}
+                <OperatorActions
+                  locationId={locationId}
+                  recipeVersions={recipeVersions}
+                  drinkStock={drinkStock ?? []}
+                  preparedBatches={preparedBatches}
+                  visibleKinds={[
+                    ...(drinkStock?.length ? ["adjust_batch" as const] : []),
+                    ...(!batchesError && preparedBatches.length ? ["discard" as const] : []),
+                  ]}
+                  onCommitted={refresh}
+                />
+                {onNavigate ? (
+                  <p className={styles.homeSecondaryNote}>
+                    <button className={styles.taskButton} type="button" onClick={() => onNavigate("Produksi")}>
+                      Produksi dan riwayat
+                    </button>
+                  </p>
+                ) : null}
+              </div>
+            </details>
+            {recipesButton}
+          </>
+        ) : (
+          <>
             <OperatorActions
               locationId={locationId}
               recipeVersions={recipeVersions}
-              preparedBatches={preparedBatches}
-              visibleKinds={!batchesError && preparedBatches.length ? ["discard"] : []}
-              onCommitted={refresh}
-            />
-            {onNavigate ? (
-              <p className={styles.homeSecondaryNote}>
-                <button className={styles.taskButton} type="button" onClick={() => onNavigate("Produksi")}>
-                  Produksi dan riwayat
-                </button>
-              </p>
-            ) : null}
-          </div>
-        </details>
-        <details className={styles.homeDetails}>
-          <summary><span>Bahan dan kemasan</span></summary>
-          <div className={styles.homeDetailsBody}>
-            <OperatorActions
-              locationId={locationId}
-              recipeVersions={recipeVersions}
-              countItems={countItems}
+              ingredientItems={countItems}
               receiveItems={masterItems}
-              preparedBatches={preparedBatches}
-              visibleKinds={["receive", "waste", "count"]}
+              visibleKinds={["receive", ...(countItems.length ? ["adjust_ingredient" as const] : [])]}
               onCommitted={refresh}
             />
-            {loading ? (
-              <div className={styles.empty}>Memuat bahan dan kemasan…</div>
-            ) : inventory.length ? (
-              [...inventory]
-                .sort((a, b) =>
-                  Number(Number(b.quantity) <= Number(b.safety_stock)) -
-                  Number(Number(a.quantity) <= Number(a.safety_stock))
-                )
-                .map((item) => (
-                  <div className={styles.row} key={item.item_id}>
-                    <div>
-                      <strong>{item.inventory_items?.name ?? "Item"}</strong>
-                      <small>{item.inventory_items?.category === "packaging" ? "Kemasan" : "Bahan produksi"} · minimum {item.safety_stock} {item.inventory_items?.unit}</small>
-                      {Number(item.quantity) <= Number(item.safety_stock) ? (
-                        <small><strong>{Number(item.quantity) <= 0 ? "Habis" : "Menipis"}</strong></small>
-                      ) : null}
+            <article className={styles.panel}>
+              <h3>Stok saat ini</h3>
+              {inventory.length ? (
+                [...inventory]
+                  .sort((first, second) => (first.inventory_items?.name ?? "").localeCompare(second.inventory_items?.name ?? "", "id-ID"))
+                  .map((item) => (
+                    <div className={styles.row} key={item.item_id}>
+                      <div>
+                        <strong>{item.inventory_items?.name ?? "Item"}</strong>
+                        <small>
+                          {item.inventory_items?.category === "packaging" ? "Kemasan" : "Bahan baku"}
+                          {Number(item.quantity) <= 0 ? " · Habis" : Number(item.quantity) <= Number(item.safety_stock) ? " · Menipis" : ""}
+                        </small>
+                      </div>
+                      <div className={styles.quantity}>
+                        <strong>{displayStockQuantity(Number(item.quantity), item.inventory_items)}</strong>
+                      </div>
                     </div>
-                    <div className={styles.quantity}>
-                      <strong>{quantity.format(Number(item.quantity))} {item.inventory_items?.unit}</strong>
-                    </div>
-                  </div>
-                ))
-            ) : (
-              <div className={styles.empty}>Belum ada bahan atau kemasan tercatat.</div>
-            )}
-          </div>
-        </details>
-        {recipesButton}
+                  ))
+              ) : (
+                <p>{loading ? "Memuat bahan dan kemasan…" : "Belum ada bahan atau kemasan tercatat."}</p>
+              )}
+            </article>
+            <details className={styles.homeDetails} key="inventory-tools">
+              <summary><span>Hitung fisik dan stok terbuang</span></summary>
+              <div className={styles.homeDetailsBody}>
+                <OperatorActions
+                  locationId={locationId}
+                  recipeVersions={recipeVersions}
+                  countItems={countItems}
+                  preparedBatches={preparedBatches}
+                  visibleKinds={["count", "waste"]}
+                  onCommitted={refresh}
+                />
+              </div>
+            </details>
+          </>
+        )}
       </div>
     );
   if (view === "Resep") {
@@ -560,18 +617,17 @@ export function OperatorOperations({
   const closeBlockedReason = loading ? "Memuat pemeriksaan…"
     : closeError ? "Pemeriksaan belum dapat dimuat. Muat ulang sebelum menutup hari."
     : closeStatus.invalidated ? `${closeStatus.invalidationReason ?? "Ada transaksi baru setelah penutupan."} Hubungi admin untuk meninjau ulang.`
-    : syncNeedsReview ? "Periksa sinkronisasi Loyverse. Pastikan semua struk sudah masuk, lalu muat ulang."
-    : todayPayments.otherCount ? `${todayPayments.otherCount} baris pembayaran lain (${rupiah.format(todayPayments.other)}) belum termasuk tunai atau QRIS. Minta admin memeriksa pemetaan pembayaran.`
+    : todayPayments.otherCount ? `${todayPayments.otherCount} baris pembayaran lain (${rupiah.format(todayPayments.other)}) belum termasuk tunai atau QRIS. Minta admin memeriksa pembayaran tersebut.`
     : closeStatus.closed ? "Penutupan hari ini sudah tercatat."
     : !cashDayUnavailable && !cashDay?.is_open ? "Mulai hari dan simpan modal awal terlebih dahulu."
     : !closeStatus.counted ? "Hitung stok fisik, lalu cocokkan tunai dan QRIS."
     : "";
-  const reviewRequired = loading || closeError || closeStatus.invalidated || syncNeedsReview || todayPayments.otherCount > 0;
+  const reviewRequired = loading || closeError || closeStatus.invalidated || todayPayments.otherCount > 0;
   const cashEstimate = savedCashDay ? savedCashDay.openingCash + todayPayments.cash + savedCashDay.incomeTotal - savedCashDay.expenseTotal : null;
   return (
     <div className={styles.wrap}>
       <OperatorCashDay key={`${locationId}-${closeStatus.closed ? "closed" : "open"}`} locationId={locationId} onCommitted={refresh} />
-      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Lihat hasilnya di detail pemeriksaan.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && (closeError || syncNeedsReview) ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : <p>Stok fisik sudah dihitung. Cocokkan uang sebelum menyimpan penutupan.</p>}
+      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Lihat hasilnya di detail pemeriksaan.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : <p>Stok fisik sudah dihitung. Cocokkan uang sebelum menyimpan penutupan.</p>}
       {cashDayUnavailable && !closeStatus.closed ? <p role="status">Kas harian belum aktif. Penutupan masih memakai formulir modal awal sebelumnya.</p> : null}
       {!loading && !closeError && !closeStatus.closed ? <OperatorActions
         locationId={locationId}
@@ -586,13 +642,13 @@ export function OperatorOperations({
       <details className={styles.panel}>
         <summary>Detail pemeriksaan</summary>
         <p>{today}</p>
-        <div className={styles.row}><div><strong>Penjualan Loyverse</strong><small>{loading ? "Memuat…" : closeError ? "Belum dapat dipastikan" : `${closeStatus.sales} baris penjualan tercatat`}</small><small>{lastSyncAt ? `Sinkron terakhir ${formatWib(lastSyncAt)} WIB` : "Belum ada sinkronisasi terkonfirmasi"}</small></div><span className={styles.state}>{loading ? "MEMUAT" : syncNeedsReview || closeError ? "PERIKSA" : "TERHUBUNG"}</span></div>
+        <div className={styles.row}><div><strong>Penjualan hari ini</strong><small>{loading ? "Memuat…" : closeError ? "Belum dapat dipastikan" : `${closeStatus.sales} baris penjualan tercatat`}</small></div><span className={styles.state}>{loading ? "MEMUAT" : closeError ? "PERIKSA" : "TERCATAT"}</span></div>
         <div className={styles.row}><div><strong>Hitung stok fisik</strong><small>{closeStatus.counted ? `${lastOpname.length} item tercatat hari ini` : "Belum tercatat hari ini"}</small></div><span className={styles.state}>{loading ? "MEMUAT" : closeStatus.counted ? "TERCATAT" : "BELUM"}</span></div>
         <div className={styles.row}><div><strong>Penutupan</strong><small>Tunai dan QRIS diperiksa terpisah.</small></div><span className={styles.state}>{loading ? "MEMUAT" : closeStatus.invalidated ? "TINJAU ULANG" : closeStatus.reconciled ? "TERCATAT" : "BELUM"}</span></div>
         {savedCashDay ? <><div className={styles.row}><strong>Modal awal</strong><span>{rupiah.format(savedCashDay.openingCash)}</span></div><div className={styles.row}><strong>Kas masuk lain</strong><span>{rupiah.format(savedCashDay.incomeTotal)}</span></div><div className={styles.row}><strong>Pengeluaran kas</strong><span>{rupiah.format(savedCashDay.expenseTotal)}</span></div></> : null}
         <div className={styles.row}><div><strong>Tunai</strong><small>{closeError || loading ? "Belum dapat dipastikan" : closeStatus.reconciled && !closeStatus.invalidated ? `Seharusnya ${rupiah.format(closeStatus.expectedCash)}` : cashEstimate !== null ? `Perkiraan ${rupiah.format(cashEstimate)} sebelum refund penutupan` : `Penjualan tercatat ${rupiah.format(todayPayments.cash)}`}</small><small>Aktual {closeStatus.actualCash === null ? "belum diisi" : rupiah.format(closeStatus.actualCash)}</small></div><div className={styles.quantity}><strong>{closeStatus.cashVariance === null || reviewRequired ? "—" : rupiah.format(closeStatus.cashVariance)}</strong><small>{closeStatus.invalidated ? "Perlu ditinjau ulang" : "Selisih tunai"}</small></div></div>
-        <div className={styles.row}><div><strong>QRIS</strong><small>{closeError || loading ? "Belum dapat dipastikan" : `Dari Loyverse ${rupiah.format(closeStatus.reconciled && !closeStatus.invalidated ? closeStatus.expectedQris : todayPayments.qris)}`}</small><small>Aktual {closeStatus.actualQris === null ? "belum diisi" : rupiah.format(closeStatus.actualQris)}</small></div><div className={styles.quantity}><strong>{closeStatus.qrisVariance === null || reviewRequired ? "—" : rupiah.format(closeStatus.qrisVariance)}</strong><small>Selisih QRIS</small></div></div>
-        {lastOpname.length ? <><h3>Selisih stok terakhir</h3><p>{lastOpname.filter((line) => Number(line.physical_quantity) !== Number(line.system_quantity)).length} item berselisih</p>{lastOpname.filter((line) => Number(line.physical_quantity) !== Number(line.system_quantity)).map((line, index) => <div className={styles.row} key={`${line.inventory_items?.name}-${index}`}><div><strong>{line.inventory_items?.name ?? "Item"}</strong><small>Sistem {line.system_quantity} {line.inventory_items?.unit}</small></div><div className={styles.quantity}><strong>{Number(line.physical_quantity) - Number(line.system_quantity)} {line.inventory_items?.unit}</strong><small>Selisih hasil hitung</small></div></div>)}</> : null}
+        <div className={styles.row}><div><strong>QRIS</strong><small>{closeError || loading ? "Belum dapat dipastikan" : `Penjualan tercatat ${rupiah.format(closeStatus.reconciled && !closeStatus.invalidated ? closeStatus.expectedQris : todayPayments.qris)}`}</small><small>Aktual {closeStatus.actualQris === null ? "belum diisi" : rupiah.format(closeStatus.actualQris)}</small></div><div className={styles.quantity}><strong>{closeStatus.qrisVariance === null || reviewRequired ? "—" : rupiah.format(closeStatus.qrisVariance)}</strong><small>Selisih QRIS</small></div></div>
+        {lastOpname.length ? <><h3>Selisih stok terakhir</h3><p>{lastOpname.filter((line) => Number(line.physical_quantity) !== Number(line.system_quantity)).length} item berselisih</p>{lastOpname.filter((line) => Number(line.physical_quantity) !== Number(line.system_quantity)).map((line, index) => <div className={styles.row} key={`${line.inventory_items?.name}-${index}`}><div><strong>{line.inventory_items?.name ?? "Item"}</strong><small>Sistem {displayStockQuantity(Number(line.system_quantity), line.inventory_items)}</small></div><div className={styles.quantity}><strong>{displayStockQuantity(Number(line.physical_quantity) - Number(line.system_quantity), line.inventory_items)}</strong><small>Selisih hasil hitung</small></div></div>)}</> : null}
       </details>
     </div>
   );

@@ -188,7 +188,7 @@ export function OperatorCashDay({ locationId, onCommitted, compact = false }: { 
       <div id={`${uid}-details`} hidden={compact && !expanded}>
       {day?.day_id && <>
         <dl className={styles.totals}><div><dt>Modal awal</dt><dd>{money.format(day.opening_cash ?? 0)}</dd></div><div><dt>Uang masuk lain</dt><dd>{money.format(day.income_total)}</dd></div><div><dt>Pengeluaran</dt><dd>{money.format(day.expense_total)}</dd></div></dl>
-        <p className={styles.note}>Modal awal dicatat sekali. Uang masuk di sini di luar penjualan Loyverse; pengeluaran dibayar dari kas gerobak. Refund tunai dicatat saat Tutup Hari, jangan catat lagi sebagai pengeluaran.</p>
+        <p className={styles.note}>Modal awal dicatat sekali. Uang masuk di sini di luar penjualan kasir; pengeluaran dibayar dari kas gerobak. Refund tunai dicatat saat Tutup Hari, jangan catat lagi sebagai pengeluaran.</p>
         {canMove && !formKind && <div className={styles.actions}><button type="button" disabled={disabled} onClick={() => chooseForm("income")}>Uang masuk</button><button type="button" disabled={disabled} onClick={() => chooseForm("expense")}>Pengeluaran</button></div>}
       </>}
       {showingForm && !unavailable && <form className={styles.form} onSubmit={save} aria-label={!day?.day_id ? "Catat modal awal hari" : formKind === "income" ? "Catat uang masuk" : "Catat pengeluaran"}>

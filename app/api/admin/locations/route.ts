@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 /** Master-only location list. Kept server-side so the Master view and the
- * operational connections use one authoritative data path. */
+ * operator views use one authoritative data path. */
 export async function GET() {
   const session = await createClient();
   const { data: claims, error: claimError } = await session.auth.getClaims();

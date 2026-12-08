@@ -11,41 +11,14 @@ type Sale = {
   cogs: number;
   payment_method: string;
   occurred_at: string;
-  source: string;
   external_id: string | null;
   recipes: { name: string } | null;
   locations: { code: string } | null;
-};
-type PosHealth = {
-  status: string;
-  last_successful_sync_at: string | null;
 };
 type ReceiptGroup = {
   key: string;
   reference: string | null;
   rows: Sale[];
-};
-type ReceiptException = {
-  id: string;
-  external_receipt_id: string;
-  event_kind: "sale" | "refund" | "void";
-  received_at: string;
-  processed_at: string | null;
-  processing_error: string | null;
-  pos_connections: { location_id: string; locations: { code: string; name: string } | null } | null;
-};
-type ConnectionIssue = {
-  location_id: string;
-  code: string;
-  message: string;
-  status: string;
-  lastSuccessfulSyncAt: string | null;
-};
-type IssuesResponse = {
-  pendingCount: number;
-  issueCount: number;
-  issues: ReceiptException[];
-  connectionIssues?: ConnectionIssue[];
 };
 type Period = "day" | "week" | "month";
 type Rollup = {
@@ -90,13 +63,13 @@ const indonesiaOffsetHours: Record<string, number> = {
   "Asia/Jayapura": 9,
 };
 
-function periodStart(period: Period, timeZone: string) {
+function periodStart(period: Period, timeZone: string, reference = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(reference);
   const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   let year = Number(value.year);
   let month = Number(value.month) - 1;
@@ -105,6 +78,18 @@ function periodStart(period: Period, timeZone: string) {
   if (period === "month") day = 1;
   const offsetHours = indonesiaOffsetHours[timeZone] ?? 7;
   return new Date(Date.UTC(year, month, day, -offsetHours));
+}
+
+function formatReportDates(period: Period, timeZone: string) {
+  const today = new Date();
+  const dates = new Intl.DateTimeFormat("id-ID", {
+    timeZone,
+    weekday: period === "day" ? "long" : undefined,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  return period === "day" ? dates.format(today) : dates.formatRange(periodStart(period, timeZone, today), today);
 }
 
 function safeDate(value: string | null | undefined) {
@@ -122,8 +107,7 @@ function formatSaleTime(value: string, period: Period, timeZone: string) {
 }
 
 function receiptIdentity(sale: Sale) {
-  // Only the current importer guarantees this format. Never infer a receipt
-  // from a product name or timestamp: different customers can share either.
+  // Preserve the saved receipt grouping for historical line items.
   const match = sale.external_id?.match(/^(.+):receipt:(.+):line:.+$/);
   return match
     ? { key: `${match[1]}:receipt:${match[2]}`, reference: match[2] }
@@ -136,47 +120,23 @@ function paymentLabel(method: string) {
   return "Lainnya / gabungan";
 }
 
-function exceptionLabel(issue: ReceiptException) {
-  if (issue.event_kind === "refund") return { title: "Refund perlu diperiksa", detail: "Cocokkan pengembalian uang dan kondisi minuman bersama admin." };
-  if (issue.event_kind === "void") return { title: "Pembatalan perlu diperiksa", detail: "Admin perlu memeriksa pembatalan struk dan pemakaian stok." };
-  const error = issue.processing_error?.toLocaleLowerCase("id-ID") ?? "";
-  if (/pembayaran|payment/.test(error)) return { title: "Pembayaran perlu dicocokkan", detail: "Periksa pembagian tunai dan QRIS pada struk bersama admin." };
-  if (/petakan|pemetaan|mapping/.test(error)) return { title: "Menu belum terhubung", detail: "Admin perlu mencocokkan menu Loyverse dengan resep Kawansela." };
-  if (/stok|stock|batch|inventory|fifo/.test(error)) return { title: "Stok perlu diperiksa", detail: "Cocokkan waktu produksi, sisa minuman, dan kemasan dengan admin." };
-  return { title: "Struk belum selesai diimpor", detail: "Muat ulang, lalu hubungi admin jika struk ini tetap tertunda." };
-}
-
 export function SalesView({
   locationId,
   master = false,
-  autoSync = true,
   onOpenCart,
 }: {
   locationId: string | null;
   master?: boolean;
-  /** Set false when the enclosing screen already owns the location sync. */
-  autoSync?: boolean;
   onOpenCart?: (locationId: string) => void;
 }) {
   const [rows, setRows] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [syncError, setSyncError] = useState("");
-  const [pendingReceipts, setPendingReceipts] = useState<number | null>(null);
-  const [exceptions, setExceptions] = useState<ReceiptException[]>([]);
-  const [exceptionCount, setExceptionCount] = useState<number | null>(null);
-  const [exceptionError, setExceptionError] = useState(false);
-  const [connectionIssues, setConnectionIssues] = useState<ConnectionIssue[]>([]);
-  const [issueFeedback, setIssueFeedback] = useState("");
   const [totalsUnavailable, setTotalsUnavailable] = useState(false);
   const [historyLimited, setHistoryLimited] = useState(false);
   const [historySearch, setHistorySearch] = useState("");
   const [showAllHistory, setShowAllHistory] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
-  const [showInsights, setShowInsights] = useState(master);
-  const [posStatus, setPosStatus] = useState("Memuat status");
-  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [period, setPeriod] = useState<Period>("day");
   const [rollups, setRollups] = useState<Rollup[]>([]);
@@ -188,133 +148,58 @@ export function SalesView({
   const [displayTimeZone, setDisplayTimeZone] = useState("Asia/Jakarta");
   const lastUpdatedRef = useRef<Date | null>(null);
   const requestIdRef = useRef(0);
-  const load = useCallback(async (quiet = false, refreshOnly = false): Promise<void> => {
+  const load = useCallback(async (quiet = false): Promise<void> => {
     const requestId = ++requestIdRef.current;
     if (quiet) setRefreshing(true);
     else {
       setLoading(true);
       setRows([]);
       setRollups([]);
+      setProductRecap([]);
+      setRecapError(false);
       setTotalsUnavailable(true);
       setLastUpdatedAt(null);
-      setExceptions([]);
-      setExceptionCount(null);
-      setExceptionError(false);
-      setConnectionIssues([]);
-      setPendingReceipts(null);
       lastUpdatedRef.current = null;
     }
     setError("");
     try {
-    const db = createClient();
-    let reportTimeZone = "Asia/Jakarta";
-    if (locationId) {
-      const { data: location } = await db
-        .from("locations")
-        .select("timezone")
-        .eq("id", locationId)
-        .maybeSingle();
-      reportTimeZone = location?.timezone ?? reportTimeZone;
-    }
-    if (requestId !== requestIdRef.current) return;
-    setDisplayTimeZone(reportTimeZone);
-    const start = periodStart(period, reportTimeZone);
-    let query = db
-      .from("sales")
-      .select(
-        "id,external_id,quantity,total,cogs,payment_method,occurred_at,source,recipes(name),locations(code)",
-      )
-      .gte("occurred_at", start.toISOString())
-      .order("occurred_at", { ascending: false })
-      .order("external_id", { ascending: false })
-      .limit(101);
-    if (locationId) query = query.eq("location_id", locationId);
-    const syncProblems: string[] = [];
-    let importedSales = false;
-    const syncLocation = async (activeLocationId: string) => {
-      try {
-        const response = await fetch("/api/loyverse/sync", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ locationId: activeLocationId }),
-          signal: AbortSignal.timeout(8_000),
-        });
-        if (!response.ok) syncProblems.push("Sinkronisasi Loyverse belum berhasil. Angka di bawah adalah data terakhir yang sudah tercatat.");
-        else {
-          const result = await response.json() as { processed?: number };
-          importedSales ||= Number(result.processed ?? 0) > 0;
-        }
-      } catch {
-        syncProblems.push("Loyverse belum dapat diperbarui. Periksa koneksi lalu coba lagi.");
+      const db = createClient();
+      let reportTimeZone = "Asia/Jakarta";
+      if (locationId) {
+        const { data: location } = await db.from("locations").select("timezone").eq("id", locationId).maybeSingle();
+        reportTimeZone = location?.timezone ?? reportTimeZone;
       }
-    };
-    // Read saved sales immediately. Provider latency must never keep the phone
-    // on a loading screen; a successful import triggers one read-only refresh.
-    const syncTask = (async () => {
-    if (autoSync && !refreshOnly && master && !locationId) {
-      const { data: activeConnections, error: connectionError } = await db
-        .from("pos_connections")
-        .select("location_id")
-        .eq("provider", "loyverse")
-        .eq("is_active", true);
-      const locationIds = [...new Set((activeConnections ?? []).map((connection) => connection.location_id))];
-      if (connectionError) syncProblems.push("Daftar koneksi Loyverse belum dapat diperiksa.");
-      await Promise.all(locationIds.map(syncLocation));
-    } else if (autoSync && !refreshOnly && locationId) {
-      // Pull only from the browser's own cart. The API validates the session
-      // and performs the provider call on the server.
-      await syncLocation(locationId);
-    }
-    })().catch(() => { syncProblems.push("Loyverse belum dapat diperbarui. Periksa koneksi lalu coba lagi."); });
-    void syncTask.then(() => {
       if (requestId !== requestIdRef.current) return;
-      if (!refreshOnly) setSyncError(syncProblems[0] ?? "");
-      if (importedSales) void load(true, true);
-    });
-    // The server checks membership and returns only safe exception metadata.
-    // Direct joins to POS connections can be hidden by operator RLS and must
-    // never turn an inaccessible exception queue into an apparent zero count.
-    const issuesTask: Promise<IssuesResponse | null> = fetch(`/api/loyverse/issues${locationId ? `?locationId=${encodeURIComponent(locationId)}` : ""}`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8_000),
-    }).then(async (response) => {
-      if (!response.ok) return null;
-      const result = await response.json() as IssuesResponse;
-      if (!Number.isSafeInteger(result.pendingCount) || result.pendingCount < 0 || !Number.isSafeInteger(result.issueCount) || result.issueCount < 0 || !Array.isArray(result.issues)) return null;
-      return result;
-    }).catch(() => null);
-    const [salesResult, healthResult, rollupResult, productResult, cartPerformanceResult, issuesResult] = await Promise.all([
-      query,
-      db.rpc("get_pos_health", { p_location_id: locationId }),
-      db.rpc("get_sales_rollup", { p_location_id: locationId, p_period: period }),
-      period === "day"
-        ? Promise.resolve({ data: [], error: null })
-        : db.rpc("get_sales_product_recap", { p_location_id: locationId, p_period: period }),
-      period === "day" || !master
-        ? Promise.resolve({ data: [], error: null })
-        : db.rpc("get_cart_sales_performance", { p_period: period }),
-      issuesTask,
-    ]);
-    if (requestId !== requestIdRef.current) return;
-    setPendingReceipts(issuesResult?.pendingCount ?? null);
-    setExceptionError(!issuesResult);
-    setExceptionCount(issuesResult?.issueCount ?? null);
-    setExceptions(issuesResult?.issues ?? []);
-    setConnectionIssues(issuesResult?.connectionIssues ?? []);
-    if (salesResult.error) {
-      setError(
-        lastUpdatedRef.current
-          ? "Pembaruan penjualan gagal. Tampilan ini memakai data terakhir."
-          : "Penjualan tidak dapat dimuat. Data ini mungkin belum terbaru.",
-      );
-    } else {
-      const salesRows = (salesResult.data ?? []) as unknown as Sale[];
-      setHistoryLimited(salesRows.length > 100);
-      setRows(salesRows.slice(0, 100));
-      setTotalsUnavailable(Boolean(rollupResult.error));
-      setRollups(rollupResult.error
-        ? []
-        : ((rollupResult.data ?? []) as Rollup[]).map((row) => ({
+      setDisplayTimeZone(reportTimeZone);
+      const start = periodStart(period, reportTimeZone);
+      let query = db.from("sales")
+        .select("id,external_id,quantity,total,cogs,payment_method,occurred_at,recipes(name),locations(code)")
+        .gte("occurred_at", start.toISOString())
+        .order("occurred_at", { ascending: false })
+        .order("external_id", { ascending: false })
+        .limit(101);
+      if (locationId) query = query.eq("location_id", locationId);
+      const [salesResult, rollupResult, productResult, cartPerformanceResult] = await Promise.all([
+        query,
+        db.rpc("get_sales_rollup", { p_location_id: locationId, p_period: period }),
+        period === "day"
+          ? !master && locationId
+            ? db.rpc("get_operator_daily_sales", { p_location_id: locationId })
+            : Promise.resolve({ data: [], error: null })
+          : db.rpc("get_sales_product_recap", { p_location_id: locationId, p_period: period }),
+        period === "day" || !master
+          ? Promise.resolve({ data: [], error: null })
+          : db.rpc("get_cart_sales_performance", { p_period: period }),
+      ]);
+      if (requestId !== requestIdRef.current) return;
+      if (!salesResult.error) {
+        const salesRows = (salesResult.data ?? []) as unknown as Sale[];
+        setHistoryLimited(salesRows.length > 100);
+        setRows(salesRows.slice(0, 100));
+      }
+      if (!rollupResult.error) {
+        setTotalsUnavailable(false);
+        setRollups(((rollupResult.data ?? []) as Rollup[]).map((row) => ({
           ...row,
           revenue: Number(row.revenue),
           cogs: Number(row.cogs),
@@ -322,86 +207,59 @@ export function SalesView({
           cash: Number(row.cash),
           qris: Number(row.qris),
         })));
-      setProductRecap(
-        productResult.error
-          ? []
-          : ((productResult.data ?? []) as ProductRecap[]).map((row) => ({
-              ...row,
-              cups: Number(row.cups),
-              revenue: Number(row.revenue),
-              previous_cups: Number(row.previous_cups),
-              previous_revenue: Number(row.previous_revenue),
-            })),
-      );
+      }
+      setProductRecap(productResult.error ? [] : ((productResult.data ?? []) as ProductRecap[]).map((row) => ({
+        ...row,
+        cups: Number(row.cups),
+        revenue: Number(row.revenue),
+        previous_cups: Number(row.previous_cups ?? 0),
+        previous_revenue: Number(row.previous_revenue ?? 0),
+      })));
       setRecapError(Boolean(productResult.error));
-      setCartPerformance(
-        cartPerformanceResult.error
-          ? []
-          : ((cartPerformanceResult.data ?? []) as CartPerformance[]).map((row) => ({
-              ...row,
-              cups: Number(row.cups),
-              revenue: Number(row.revenue),
-              previous_revenue: Number(row.previous_revenue),
-              active_days: Number(row.active_days),
-            })),
-      );
+      setCartPerformance(cartPerformanceResult.error ? [] : ((cartPerformanceResult.data ?? []) as CartPerformance[]).map((row) => ({
+        ...row,
+        cups: Number(row.cups),
+        revenue: Number(row.revenue),
+        previous_revenue: Number(row.previous_revenue),
+        active_days: Number(row.active_days),
+      })));
       setCartPerformanceError(Boolean(cartPerformanceResult.error));
-      const updatedAt = new Date();
-      lastUpdatedRef.current = updatedAt;
-      setLastUpdatedAt(updatedAt);
-      setError("");
-    }
-    if (healthResult.error) {
-      setPosStatus("Status sinkronisasi tidak tersedia");
-      setLastSyncAt(null);
-    }
-    else {
-      const health = (healthResult.data ?? []) as PosHealth[];
-      // Across carts, the oldest successful sync is the useful freshness bound.
-      const latest = health
-        .map((row) => row.last_successful_sync_at)
-        .filter((value): value is string => Boolean(value))
-        .sort()
-        .at(0);
-      setLastSyncAt(health.some((row) => !row.last_successful_sync_at) ? null : (latest ?? null));
-      setPosStatus(
-        !health.length
-          ? "Belum terhubung"
-          : health.some((row) => row.status !== "healthy")
-            ? "Perlu perhatian"
-            : "Terhubung",
-      );
-    }
+      if (rollupResult.error || salesResult.error) {
+        setError(lastUpdatedRef.current
+          ? "Pembaruan belum lengkap. Sebagian angka memakai data terakhir."
+          : "Sebagian data penjualan belum dapat dimuat.");
+      } else {
+        const updatedAt = new Date();
+        lastUpdatedRef.current = updatedAt;
+        setLastUpdatedAt(updatedAt);
+      }
     } catch {
       if (requestId !== requestIdRef.current) return;
-      setError(
-        lastUpdatedRef.current
-          ? "Pembaruan penjualan gagal. Tampilan ini memakai data terakhir."
-          : "Penjualan tidak dapat dimuat. Data ini mungkin belum terbaru.",
-      );
+      setError(lastUpdatedRef.current
+        ? "Pembaruan belum berhasil. Angka memakai data terakhir."
+        : "Penjualan belum dapat dimuat.");
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false);
         setRefreshing(false);
       }
     }
-  }, [autoSync, locationId, master, period]);
+  }, [locationId, master, period]);
+
   useEffect(() => {
     void load();
-    const interval = window.setInterval(() => {
+    const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") void load(true);
-    }, period === "day" ? 15_000 : 60_000);
+    };
+    const interval = window.setInterval(refreshWhenVisible, period === "day" ? 15_000 : 60_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       window.clearInterval(interval);
-      // Ignore reads and provider callbacks from the previous cart / period.
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
       requestIdRef.current += 1;
     };
   }, [load, period]);
 
-  const lastSyncDate = safeDate(lastSyncAt);
-  const syncLabel = lastSyncDate
-    ? `Sinkronisasi ${master && !locationId ? "terlama " : ""}${lastSyncDate.toLocaleString("id-ID", { timeZone: displayTimeZone, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}`
-    : "Belum ada sinkronisasi berhasil";
   const refreshLabel = lastUpdatedAt
     ? `Diperbarui ${lastUpdatedAt.toLocaleTimeString("id-ID", { timeZone: displayTimeZone, hour: "2-digit", minute: "2-digit" })}`
     : "Belum diperbarui";
@@ -435,19 +293,8 @@ export function SalesView({
     return receiptGroups.filter((receipt) => !search || [receipt.reference ?? "", ...receipt.rows.map((row) => row.recipes?.name ?? "")].join(" ").toLocaleLowerCase("id-ID").includes(search));
   }, [receiptGroups, historySearch]);
   const visibleReceipts = !master && !showAllHistory ? filteredReceipts.slice(0, 5) : filteredReceipts;
-  const staleSync = !lastSyncDate || Date.now() - lastSyncDate.getTime() > 5 * 60_000;
-  const needsAttention = Boolean(error || syncError || staleSync || posStatus !== "Terhubung" || pendingReceipts === null || pendingReceipts > 0 || exceptionError || exceptionCount === null || exceptionCount > 0 || connectionIssues.length > 0);
   const metricValue = (value: number, currency = true) => loading || totalsUnavailable ? "—" : currency ? money.format(value) : String(value);
-  async function copyIssueForAdmin(issue: ReceiptException) {
-    const label = exceptionLabel(issue);
-    const message = `Mohon periksa struk Loyverse #${issue.external_receipt_id}. ${label.title}. Lokasi: ${issue.pos_connections?.locations?.name ?? issue.pos_connections?.locations?.code ?? "gerobak saya"}. Diterima: ${new Date(issue.received_at).toLocaleString("id-ID", { timeZone: displayTimeZone })}.`;
-    try {
-      await navigator.clipboard.writeText(message);
-      setIssueFeedback(`Detail struk #${issue.external_receipt_id} disalin. Kirimkan kepada admin.`);
-    } catch {
-      setIssueFeedback(`Penyalinan otomatis belum tersedia. Salin nomor struk #${issue.external_receipt_id} dan hubungi admin.`);
-    }
-  }
+
   const chart = useMemo(
     () => rollups.map((row) => ({
       label: period === "day"
@@ -463,7 +310,8 @@ export function SalesView({
   );
   const max = Math.max(1, ...chart.map((entry) => entry.value));
   const periodLabel = period === "day" ? "hari ini" : period === "week" ? "7 hari" : "bulan ini";
-  const topProducts = productRecap.filter((product) => product.cups > 0).slice(0, 5);
+  const soldProducts = productRecap.filter((product) => product.cups > 0);
+  const topProducts = soldProducts.slice(0, 5);
   const currentProductCups = productRecap.reduce((total, product) => total + product.cups, 0);
   const currentProductRevenue = productRecap.reduce((total, product) => total + product.revenue, 0);
   const previousRevenue = productRecap.reduce((total, product) => total + product.previous_revenue, 0);
@@ -501,7 +349,7 @@ export function SalesView({
     : "#ecece8";
   const historyPanel = showTransactions ? <article className={styles.panel}>
         <h2>{master ? "Riwayat seluruh lokasi" : "Struk & item terbaru"} · {periodLabel}</h2>
-        <p className={styles.historyNote}>{historyLimited ? "Menampilkan 100 baris produk terbaru; riwayat ini belum lengkap." : `Menampilkan ${rows.length} baris produk yang sudah tercatat.`} Nilai kartu hanya mencakup item yang sudah diimpor.</p>
+        <p className={styles.historyNote}>{historyLimited ? "Menampilkan 100 baris penjualan terbaru." : `Menampilkan ${rows.length} baris penjualan.`}</p>
         <label className={styles.searchField}>Cari di daftar ini
           <input type="search" value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} placeholder="Nomor struk atau nama minuman" />
         </label>
@@ -512,16 +360,15 @@ export function SalesView({
             const methods = [...new Set(receipt.rows.map((row) => paymentLabel(row.payment_method)))];
             return <details className={styles.receiptCard} key={receipt.key}>
               <summary>
-                <span className={styles.receiptIdentity}><strong>{receipt.reference ? `Struk #${receipt.reference}` : "Baris produk"}</strong><small>{formatSaleTime(receipt.rows[0].occurred_at, period, displayTimeZone)}{master ? ` · ${receipt.rows[0].locations?.code ?? "Lokasi"}` : ""}</small></span>
+                <span className={styles.receiptIdentity}><strong>{receipt.reference ? `Struk #${receipt.reference}` : receipt.rows[0].recipes?.name ?? "Penjualan"}</strong><small>{formatSaleTime(receipt.rows[0].occurred_at, period, displayTimeZone)}{master ? ` · ${receipt.rows[0].locations?.code ?? "Lokasi"}` : ""}</small></span>
                 <span className={styles.receiptAmount}><strong>{money.format(total)}</strong><small>{cups} gelas tercatat</small></span>
               </summary>
               <div className={styles.receiptBody}>
                 <p className={styles.paymentBadge}>{methods.join(" · ")}</p>
-                {receipt.rows.map((row) => <div className={styles.receiptLine} key={row.id}><span>{row.quantity} × {row.recipes?.name ?? "Produk"}{Number(row.total) === 0 ? <small>Nilai Rp0 · cek promo di Loyverse</small> : null}</span><strong>{money.format(Number(row.total))}</strong></div>)}
-                <p className={styles.historyNote}>Nilai item tercatat. {receipt.reference ? "Cocokkan dengan struk Loyverse untuk jumlah lengkap." : "Nomor struk belum dikenali; baris ini tidak dihitung sebagai satu struk."}</p>
+                {receipt.rows.map((row) => <div className={styles.receiptLine} key={row.id}><span>{row.quantity} × {row.recipes?.name ?? "Produk"}</span><strong>{money.format(Number(row.total))}</strong></div>)}
               </div>
             </details>;
-          }) : <p className={styles.empty}>{rows.length ? "Tidak ada hasil dalam daftar ini." : error ? "Riwayat belum tersedia. Coba muat ulang." : "Belum ada item penjualan yang diimpor untuk periode ini."}</p>}
+          }) : <p className={styles.empty}>{rows.length ? "Tidak ada hasil dalam daftar ini." : error ? "Riwayat belum tersedia. Coba muat ulang." : "Belum ada penjualan untuk periode ini."}</p>}
         </div>
         {!master && filteredReceipts.length > 5 ? <button type="button" className={styles.moreHistory} onClick={() => setShowAllHistory((open) => !open)}>{showAllHistory ? "Ringkas daftar" : "Lihat lebih banyak"}</button> : null}
         {master ? <div className={styles.tableWrap}>
@@ -572,7 +419,11 @@ export function SalesView({
             key={value}
             type="button"
             aria-pressed={period === value}
-            onClick={() => setPeriod(value)}
+            onClick={() => {
+              if (value === period) return;
+              setLoading(true);
+              setPeriod(value);
+            }}
           >
             {value === "day" ? "Hari ini" : value === "week" ? "7 hari" : "Bulan ini"}
           </button>
@@ -580,11 +431,11 @@ export function SalesView({
       </div>);
   const salesMetrics = (<section className={styles.metrics}>
         <article className={styles.metric}>
-          <span>OMZET TERCATAT · {periodLabel.toUpperCase()}</span>
+          <span>{master ? `OMZET TERCATAT · ${periodLabel.toUpperCase()}` : "Omzet"}</span>
           <strong>{metricValue(summary.revenue)}</strong>
         </article>
         <article className={styles.metric}>
-          <span>GELAS TERCATAT · {periodLabel.toUpperCase()}</span>
+          <span>{master ? `GELAS TERCATAT · ${periodLabel.toUpperCase()}` : "Gelas tercatat"}</span>
           <strong>{metricValue(summary.cups, false)}</strong>
         </article>
         {master ? <article className={styles.metric}>
@@ -597,152 +448,64 @@ export function SalesView({
             {metricValue(summary.revenue - summary.cogs)}
           </strong>
         </article> : null}
-        {!master ? <article className={styles.metric}><span>TUNAI</span><strong>{metricValue(summary.cash)}</strong></article> : null}
-        {!master ? <article className={styles.metric}><span>QRIS</span><strong>{metricValue(summary.qris)}</strong></article> : null}
       </section>);
-  return (
-    <div className={`${styles.wrap} ${!master ? styles.operatorWrap : ""}`}>
-      {periodControls}
-      {salesMetrics}
-      {!master ? <p className={styles.summaryCaption}>{loading ? "Memuat angka tercatat…" : totalsUnavailable ? "Total lengkap belum tersedia." : needsAttention ? "Angka terakhir tercatat · ada pembaruan yang perlu diperiksa." : "Dari struk yang sudah diimpor."}</p> : null}
-      {!master && !loading && !totalsUnavailable && otherPayments !== 0 ? <p className={styles.warning}><strong>Lainnya / gabungan: {money.format(otherPayments)}.</strong> Hubungi admin untuk mencocokkan pembayaran sebelum tutup hari.</p> : null}
-      {!master ? historyPanel : null}
-      <section className={styles.exceptionInbox} aria-label="Struk perlu diperiksa">
-        <div className={styles.exceptionHeading}><h2>Perlu diperiksa</h2><span className={styles.issueCount}>{exceptionCount === null ? "—" : exceptionCount + connectionIssues.length}</span></div>
-        {connectionIssues.map((connection) => <div className={styles.warning} key={connection.location_id}><strong>Loyverse{master ? ` · ${connection.code}` : ""}</strong><p>{connection.message}</p>{connection.lastSuccessfulSyncAt ? <small>Terakhir berhasil: {formatSaleTime(connection.lastSuccessfulSyncAt, "week", displayTimeZone)}</small> : null}<p>Hubungi admin untuk memeriksa koneksi ini.</p></div>)}
-        {loading ? <p className={styles.historyNote}>Memeriksa struk tertunda…</p> : exceptionError || exceptionCount === null ? <p className={styles.warning}>Daftar belum dapat dimuat. Muat ulang sebelum tutup hari.</p> : exceptionCount === 0 ? <p className={styles.historyNote}>Tidak ada peringatan struk yang tercatat.</p> : <>
-          <p className={styles.historyNote}>Hubungi admin untuk menyelesaikan struk berikut.</p>
-          <div className={styles.exceptionList}>{exceptions.map((issue) => {
-            const label = exceptionLabel(issue);
-            return <article className={styles.exceptionItem} key={issue.id}>
-              <div className={styles.issueReference}><strong>Struk #{issue.external_receipt_id}</strong><small>{formatSaleTime(issue.received_at, "week", displayTimeZone)}{master ? ` · ${issue.pos_connections?.locations?.code ?? "Lokasi"}` : ""}</small></div>
-              <span className={styles.issueLabel}>{label.title}</span>
-              <p>{label.detail}</p>
-              <div className={styles.issueAction}><strong>Hubungi admin</strong><button type="button" onClick={() => void copyIssueForAdmin(issue)}>Salin detail</button></div>
-            </article>;
-          })}</div>
-          {(exceptionCount ?? 0) > exceptions.length ? <p className={styles.historyNote}>Menampilkan {exceptions.length} dari {exceptionCount} kejadian tertua. Admin dapat memeriksa daftar lengkap.</p> : null}
-        </>}
-        <p role="status" className={styles.historyNote}>{issueFeedback}</p>
-      </section>
-      {error ? (
-        <div className={styles.empty} role="alert">
-          {error}{" "}
-          <button type="button" onClick={() => void load()}>
-            Coba lagi
-          </button>
-        </div>
-      ) : null}
-      <div className={styles.liveBar} aria-live="polite">
-        <span className={needsAttention ? styles.liveStale : styles.liveDot} aria-hidden="true" />
-        <div className={styles.freshness}><strong>{loading ? "Memeriksa penjualan…" : needsAttention ? "Periksa pembaruan data" : "Data impor Loyverse"}</strong>
-          <small>{syncLabel} · {refreshLabel}</small>
-        </div>
-        <button type="button" onClick={() => void load(true)} disabled={loading || refreshing}>
-          {refreshing ? "Memuat…" : "Muat ulang"}
-        </button>
-      </div>
-      {syncError ? <div className={styles.warning} role="status">{syncError}</div> : null}
-      {!loading && staleSync ? <p className={styles.warning}>Sinkronisasi belum tersedia atau sudah lebih dari 5 menit. Angka dapat tertinggal dari Loyverse.</p> : null}
-      {!loading && totalsUnavailable ? <div className={styles.warning} role="alert"><strong>Total periode belum tersedia.</strong> Daftar item terbaru tetap dapat dilihat. Total lengkap tidak dihitung dari daftar yang terbatas.</div> : null}
-      {!master ? <section className={styles.operatorGuide} aria-label="Panduan Loyverse">
-        <button type="button" className={styles.guideToggle} aria-expanded={guideOpen} aria-controls="loyverse-sales-guide" onClick={() => setGuideOpen((open) => !open)}>Panduan Loyverse <span aria-hidden="true">{guideOpen ? "−" : "+"}</span></button>
-        <div id="loyverse-sales-guide" className={styles.guideSteps} hidden={!guideOpen}>
-          <ol>
-            <li><strong>Buka aplikasi Loyverse.</strong> Pilih gerai yang sesuai.</li>
-            <li><strong>Pilih menu dan jumlah.</strong> Periksa stok dan total.</li>
-            <li><strong>Konfirmasi pembayaran.</strong> Periksa dana QRIS masuk sebelum menyelesaikan struk.</li>
-            <li><strong>Periksa hasil impor di sini.</strong> Jika terlambat, muat ulang atau hubungi admin. Jangan buat ulang struk.</li>
-          </ol>
-          <p>Minuman gratis dicatat memakai promo atau diskon yang disetujui di Loyverse agar stok tetap tercatat.</p>
-        </div>
-      </section> : null}
-
-      {master && period === "day" ? (
-        <button className={styles.recapHint} type="button" onClick={() => setPeriod("week")}>
-          <span>Recap produk & tren tersedia</span>
-          <strong>Lihat laporan mingguan</strong>
-        </button>
-      ) : null}
-
-      <section className={styles.grid}>
-        <article className={`${styles.panel} ${styles.chartPanel}`}>
-          {!master ? <button type="button" className={styles.insightsToggle} aria-expanded={showInsights} aria-controls="sales-insights" onClick={() => setShowInsights((open) => !open)}>{showInsights ? "Tutup grafik & biaya" : "Lihat grafik & biaya"}</button> : null}
-          <div id="sales-insights" hidden={!showInsights}>
-          <div className={styles.chartHead}>
-            <div>
-              <h2>{period === "day" ? "Penjualan per jam" : "Penjualan per hari"}</h2>
-              <div className={styles.sub}>
-                Hanya waktu yang memiliki transaksi.
-              </div>
-            </div>
-            {!loading && chart.length ? (
-              <span className={styles.chartCount}>
-                {chart.length} {period === "day" ? "jam" : "hari"} aktif
-              </span>
-            ) : null}
-          </div>
-          {loading ? (
-            <div className={styles.chartEmpty}>Memuat penjualan…</div>
-          ) : totalsUnavailable ? <div className={styles.chartEmpty}>Grafik belum dapat dimuat. Total periode tidak tersedia.</div> : chart.length ? (
-            <div className={styles.chartViewport}>
-              <div className={styles.chart}>
-                {chart.map((entry) => (
-                  <div className={styles.barGroup} key={entry.label}>
-                    <strong>{compactMoney.format(entry.value)}</strong>
-                    <span
-                      className={styles.bar}
-                      style={{
-                        height: `${Math.max(14, (entry.value / max) * 128)}px`,
-                      }}
-                      title={`${entry.label} · ${money.format(entry.value)} · ${entry.cups} cup`}
-                    />
-                    <small>{entry.label}</small>
-                    <em>{entry.cups} cup</em>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className={styles.chartEmpty}>
-              <strong>Belum ada penjualan</strong>
-              <span>Grafik akan muncul setelah transaksi pertama masuk.</span>
-            </div>
-          )}
-          {!master ? <div className={styles.costSummary}><span>Biaya pokok terjual <strong>{metricValue(summary.cogs)}</strong></span><span>Laba kotor <strong>{metricValue(summary.revenue - summary.cogs)}</strong></span><small>Laba kotor belum dikurangi biaya operasional.</small></div> : null}
-          </div>
-        </article>
-        {master ? <article className={styles.panel}>
-          <h2>Metode pembayaran</h2>
+  const reportRefresh = (
+    <div className={styles.reportRefresh}>
+      <small aria-live="polite">{loading ? "Memuat penjualan…" : refreshLabel}</small>
+      <button type="button" onClick={() => void load(true)} disabled={loading || refreshing}>
+        {refreshing ? "Memuat…" : "Muat ulang"}
+      </button>
+    </div>
+  );
+  const reportWarning = !loading && (error || totalsUnavailable) ? (
+    <p className={styles.warning} role="status">{error || "Total penjualan belum tersedia."}</p>
+  ) : null;
+  const chartPanel = (
+    <article className={`${styles.panel} ${styles.chartPanel}`}>
+      <div className={styles.chartHead}>
+        <div>
+          <h2>{period === "day" ? "Penjualan per jam" : "Penjualan per hari"}</h2>
           <div className={styles.sub}>
-            Nilai item yang sudah diimpor. Cocokkan QRIS dengan laporan penyedia.
+            Hanya waktu yang memiliki transaksi.
           </div>
-          <div className={styles.mix}>
-            <div className={styles.mixRow}>
-              <span>Tunai</span>
-              <strong>{metricValue(summary.cash)}</strong>
-            </div>
-            <div className={styles.mixRow}>
-              <span>QRIS</span>
-              <strong>{metricValue(summary.qris)}</strong>
-            </div>
-            <div className={`${styles.mixRow} ${otherPayments !== 0 ? styles.paymentAttention : ""}`}>
-              <span>Lainnya / gabungan</span>
-              <strong>{metricValue(otherPayments)}</strong>
-            </div>
-            <div className={styles.mixRow}>
-              <span>Loyverse</span>
-              <span className={styles.status}>{posStatus}</span>
-            </div>
-            <div className={styles.mixRow}>
-              <span>Sinkronisasi</span>
-              <strong>{syncLabel}</strong>
-            </div>
+        </div>
+        {!loading && chart.length ? (
+          <span className={styles.chartCount}>
+            {chart.length} {period === "day" ? "jam" : "hari"} aktif
+          </span>
+        ) : null}
+      </div>
+      {loading ? (
+        <div className={styles.chartEmpty}>Memuat penjualan…</div>
+      ) : totalsUnavailable ? <div className={styles.chartEmpty}>Grafik belum dapat dimuat. Total periode tidak tersedia.</div> : chart.length ? (
+        <div className={styles.chartViewport}>
+          <div className={styles.chart}>
+            {chart.map((entry) => (
+              <div className={styles.barGroup} key={entry.label}>
+                <strong>{compactMoney.format(entry.value)}</strong>
+                <span
+                  className={styles.bar}
+                  style={{
+                    height: `${Math.max(14, (entry.value / max) * 128)}px`,
+                  }}
+                  title={`${entry.label} · ${money.format(entry.value)} · ${entry.cups} cup`}
+                />
+                <small>{entry.label}</small>
+                <em>{entry.cups} cup</em>
+              </div>
+            ))}
           </div>
-          {!loading && !totalsUnavailable && otherPayments !== 0 ? <p className={styles.warning}>Ada pembayaran yang belum dipisahkan ke tunai atau QRIS. Periksa bersama Master sebelum tutup hari.</p> : null}
-        </article> : null}
-      </section>
-      {period !== "day" ? (
+        </div>
+      ) : (
+        <div className={styles.chartEmpty}>
+          <strong>Belum ada penjualan</strong>
+          <span>Grafik akan muncul setelah transaksi pertama masuk.</span>
+        </div>
+      )}
+      {!master ? <div className={styles.costSummary}><span>Biaya pokok terjual <strong>{metricValue(summary.cogs)}</strong></span><span>Laba kotor <strong>{metricValue(summary.revenue - summary.cogs)}</strong></span><small>Laba kotor belum dikurangi biaya operasional.</small></div> : null}
+    </article>
+  );
+  const periodRecap = (period !== "day" ? (
         <section className={styles.recapGrid}>
           <article className={styles.panel}>
             <div className={styles.chartHead}>
@@ -805,7 +568,102 @@ export function SalesView({
             </div>
           </article>
         </section>
+      ) : null);
+  if (!master) {
+    return (
+      <div className={`${styles.wrap} ${styles.operatorWrap}`}>
+        <div className={styles.reportPeriod}>
+          {periodControls}
+          <p className={styles.reportDate}>{formatReportDates(period, displayTimeZone)}</p>
+        </div>
+        {salesMetrics}
+        {reportWarning}
+        <article className={styles.panel}>
+          <h2>Penjualan per menu</h2>
+          {period !== "day" ? <p className={styles.sub}>Setelah pengembalian dana.</p> : null}
+          {loading ? (
+            <p className={styles.menuNotice}>Memuat penjualan…</p>
+          ) : recapError || (totalsUnavailable && !soldProducts.length) ? (
+            <p className={styles.menuNotice}>Daftar penjualan belum bisa dimuat.</p>
+          ) : soldProducts.length ? (
+            <ul className={styles.menuList}>
+              {soldProducts.map((product) => (
+                <li className={styles.menuRow} key={product.product_name}>
+                  <strong>{product.product_name}</strong>
+                  <div><strong>{product.cups} gelas</strong><small>{money.format(product.revenue)}</small></div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.menuNotice}>Belum ada penjualan untuk periode ini.</p>
+          )}
+        </article>
+        <details className={styles.reportDetails}>
+          <summary>Riwayat struk</summary>
+          <div className={styles.reportDetailsBody}>{historyPanel}</div>
+        </details>
+        <details className={styles.reportDetails}>
+          <summary>Pembayaran dan grafik</summary>
+          <div className={styles.reportDetailsBody}>
+            <article className={styles.panel}>
+              <div className={styles.operatorPayments}>
+                <span>Tunai <strong>{metricValue(summary.cash)}</strong></span>
+                <span>QRIS <strong>{metricValue(summary.qris)}</strong></span>
+                {!loading && !totalsUnavailable && otherPayments !== 0 ? (
+                  <span>Lainnya <strong>{metricValue(otherPayments)}</strong></span>
+                ) : null}
+              </div>
+              {!loading && !totalsUnavailable && otherPayments !== 0 ? (
+                <p className={styles.warning}>Cocokkan pembayaran lainnya dengan admin sebelum tutup hari.</p>
+              ) : null}
+            </article>
+            {chartPanel}
+            {periodRecap}
+          </div>
+        </details>
+        {reportRefresh}
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.wrap}>
+      {periodControls}
+      {salesMetrics}
+      {reportWarning}
+      {reportRefresh}
+      {master && period === "day" ? (
+        <button className={styles.recapHint} type="button" onClick={() => setPeriod("week")}>
+          <span>Recap produk & tren tersedia</span>
+          <strong>Lihat laporan mingguan</strong>
+        </button>
       ) : null}
+
+      <section className={styles.grid}>
+        {chartPanel}
+        {master ? <article className={styles.panel}>
+          <h2>Metode pembayaran</h2>
+          <div className={styles.sub}>
+            Cocokkan total QRIS dengan konfirmasi pembayaran.
+          </div>
+          <div className={styles.mix}>
+            <div className={styles.mixRow}>
+              <span>Tunai</span>
+              <strong>{metricValue(summary.cash)}</strong>
+            </div>
+            <div className={styles.mixRow}>
+              <span>QRIS</span>
+              <strong>{metricValue(summary.qris)}</strong>
+            </div>
+            <div className={`${styles.mixRow} ${otherPayments !== 0 ? styles.paymentAttention : ""}`}>
+              <span>Lainnya / gabungan</span>
+              <strong>{metricValue(otherPayments)}</strong>
+            </div>
+          </div>
+          {!loading && !totalsUnavailable && otherPayments !== 0 ? <p className={styles.warning}>Ada pembayaran yang belum dipisahkan ke tunai atau QRIS. Periksa bersama Master sebelum tutup hari.</p> : null}
+        </article> : null}
+      </section>
+      {periodRecap}
       {master && period !== "day" ? (
         <article className={styles.panel}>
           <div className={styles.chartHead}>

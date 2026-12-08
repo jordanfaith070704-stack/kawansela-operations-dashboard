@@ -1,14 +1,18 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { entryUnits, toBaseQuantity, type EntryUnit } from "@/lib/operator-units";
+import { entryUnits, toBaseQuantity, type ConversionResult, type EntryUnit } from "@/lib/operator-units";
+import type { DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-actions.module.css";
 
 /** Transactional actions use the existing server-side RPCs. */
 export const OPERATOR_RPC = {
   createProduction: "create_production_batch",
   createProductionBatches: "create_production_batches",
+  discardRemainingBatches: "discard_remaining_batches",
+  adjustBatchStock: "set_operator_batch_count",
+  adjustIngredientStock: "set_operator_ingredient_quantity",
   receiveInventory: "receive_inventory",
   recordWaste: "record_inventory_waste",
   completeStockOpname: "record_stock_opname",
@@ -21,8 +25,9 @@ export type CountItem = {
   name: string;
   unit: string;
   systemQuantity: number;
+  operatorStockUnit?: "L" | null;
 };
-export type ReceiveItem = { id: string; name: string; unit: string };
+export type ReceiveItem = { id: string; name: string; unit: string; operatorStockUnit?: "L" | null };
 export type PreparedBatch = { id: string; name: string; remainingMl: number; expired?: boolean };
 const discardReasons = {
   expired: "Kedaluwarsa",
@@ -67,10 +72,26 @@ export type OperatorAction =
       note: string;
     }
   | {
-      kind: "discard_batch";
+      kind: "discard_batches";
       locationId: string;
-      batchId: string;
+      batchIds: string[];
       reason: DiscardReason;
+    }
+  | {
+      kind: "adjust_batch";
+      locationId: string;
+      recipeId: string;
+      expectedCount: number;
+      targetCount: number;
+      requestId: string;
+    }
+  | {
+      kind: "adjust_ingredient";
+      locationId: string;
+      itemId: string;
+      expectedQuantity: number;
+      targetQuantity: number;
+      requestId: string;
     }
   | {
       kind: "stock_opname";
@@ -107,7 +128,9 @@ type Props = {
   countItems?: CountItem[];
   receiveItems?: ReceiveItem[];
   preparedBatches?: PreparedBatch[];
-  /** POS totals supplied by the parent; Loyverse remains the source of truth. */
+  drinkStock?: DrinkStock[];
+  ingredientItems?: CountItem[];
+  /** Sales totals supplied by the parent. */
   expectedCashSales?: number;
   expectedQrisSales?: number;
   /** Saved opening cash and movements from get_operator_cash_day. */
@@ -126,12 +149,14 @@ type Feedback = {
   message: string;
 } | null;
 
-type ActionKind = "receive" | "production" | "waste" | "discard" | "count" | "close";
+type ActionKind = "receive" | "production" | "waste" | "discard" | "adjust_batch" | "adjust_ingredient" | "count" | "close";
 
 const actionDetails: Record<ActionKind, { title: string; detail: string; summary: string }> = {
   receive: { title: "Terima stok", detail: "Catat bahan atau kemasan yang baru diterima.", summary: "Bahan atau kemasan baru" },
   production: { title: "Catat produksi", detail: "Berapa batch yang baru dibuat?", summary: "" },
   discard: { title: "Keluarkan batch", detail: "Semua sisa dari batch yang dipilih akan dicatat sebagai terbuang.", summary: "" },
+  adjust_batch: { title: "Ubah stok batch", detail: "Masukkan jumlah batch yang tersedia sekarang.", summary: "" },
+  adjust_ingredient: { title: "Edit stok bahan & kemasan", detail: "Masukkan jumlah yang tersedia sekarang.", summary: "" },
   waste: { title: "Catat terbuang", detail: "Catat bahan, kemasan, atau minuman yang dibuang.", summary: "Tumpah, rusak, kedaluwarsa" },
   count: { title: "Hitung fisik", detail: "Hitung bahan dan kemasan, lalu periksa selisihnya.", summary: "Cocokkan dengan stok fisik" },
   close: { title: "Tutup hari", detail: "Cocokkan uang tunai dan laporan QRIS hari ini.", summary: "Cocokkan tunai dan QRIS" },
@@ -169,12 +194,56 @@ function unitHelp(unit: string) {
   return unit ? `Gunakan satuan ${unit} sesuai item yang dipilih.` : "Pilih item untuk melihat satuan yang digunakan.";
 }
 
+const maxIngredientQuantity = 99_999_999_999.999;
+const maxBatchCount = 2_147_483_647;
+const maxBatchIncrease = 50;
+const litersEntry = { value: "liter", label: "L", step: "0.000001", min: "0.000001" } as const;
+const litersNumber = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 6 });
+
+function stockDisplayUnit(item: ReceiveItem) {
+  return item.operatorStockUnit ?? item.unit;
+}
+
+function stockDisplayQuantity(item: ReceiveItem, baseQuantity: number) {
+  return item.operatorStockUnit === "L" ? Number((baseQuantity / 1000).toFixed(6)) : baseQuantity;
+}
+
+function stockBaseQuantity(item: ReceiveItem, displayedQuantity: number) {
+  return item.operatorStockUnit === "L" ? Number((displayedQuantity * 1000).toFixed(3)) : displayedQuantity;
+}
+
+function ingredientEntry(
+  item: ReceiveItem,
+  inputUnit: EntryUnit,
+  quantity: string | number,
+  unitsPerPack?: string,
+  maxBaseQuantity?: number,
+): ConversionResult {
+  const useLiters = item.operatorStockUnit === "L";
+  const converted = toBaseQuantity({
+    baseUnit: item.unit,
+    inputUnit: useLiters ? "liter" : inputUnit,
+    quantity,
+    unitsPerPack,
+    allowPack: unitsPerPack !== undefined,
+    maxBaseQuantity,
+  });
+  if (!useLiters || converted.ok) return converted;
+  if (maxBaseQuantity !== undefined && stockBaseQuantity(item, Number(quantity)) > maxBaseQuantity) {
+    return { ok: false, error: `Jumlah terbuang melebihi stok tersedia (${litersNumber.format(stockDisplayQuantity(item, maxBaseQuantity))} L).` };
+  }
+  if (converted.error.includes("desimal")) return { ok: false, error: "Gunakan maksimal 6 angka desimal dalam L." };
+  return converted;
+}
+
 export function OperatorActions({
   locationId,
   recipeVersions,
   countItems = [],
   receiveItems = [],
   preparedBatches = [],
+  drinkStock = [],
+  ingredientItems = [],
   expectedCashSales = 0,
   expectedQrisSales = 0,
   cashDay,
@@ -183,9 +252,12 @@ export function OperatorActions({
   visibleKinds = ["receive", "production", "waste", "count", "close"],
 }: Props) {
   const [active, setActive] = useState<ActionKind | null>(null);
+  const dialogId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogTitleRef = useRef<HTMLHeadingElement>(null);
   const pendingRef = useRef(false);
   const productionAttempt = useRef<{ signature: string; requestId: string } | null>(null);
+  const adjustmentAttempt = useRef<{ signature: string; requestId: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [wasteTarget, setWasteTarget] = useState<"inventory" | "batch">("inventory");
@@ -199,7 +271,11 @@ export function OperatorActions({
   const [wasteAmount, setWasteAmount] = useState("");
   const [selectedWasteId, setSelectedWasteId] = useState("");
   const [selectedWasteBatchId, setSelectedWasteBatchId] = useState("");
+  const [discardSnapshot, setDiscardSnapshot] = useState<PreparedBatch[]>([]);
+  const [selectedDiscardIds, setSelectedDiscardIds] = useState<string[]>([]);
   const [discardReason, setDiscardReason] = useState<DiscardReason | "">("");
+  const [adjustmentItem, setAdjustmentItem] = useState<CountItem | null>(null);
+  const [adjustmentValue, setAdjustmentValue] = useState("");
   const [businessDate, setBusinessDate] = useState(todayInJakarta);
   const [reconciliationValues, setReconciliationValues] = useState({ opening: 0, cash: 0, qris: 0, other: 0, refund: 0 });
   const [reconciliationEntered, setReconciliationEntered] = useState({ cash: false, qris: false });
@@ -214,18 +290,43 @@ export function OperatorActions({
   const selectedReceiveItem = receiveItems.find((item) => item.id === selectedReceiveId);
   const selectedWasteItem = countItems.find((item) => item.id === selectedWasteId);
   const selectedWasteBatch = preparedBatches.find((batch) => batch.id === selectedWasteBatchId);
+  const expiredDiscardIds = discardSnapshot.filter((batch) => batch.expired).map((batch) => batch.id);
+  const expiredDiscardIdSet = new Set(expiredDiscardIds);
+  const allSelectedExpired = selectedDiscardIds.length > 0 && selectedDiscardIds.every((id) => expiredDiscardIdSet.has(id));
+  const stockOptions: CountItem[] = active === "adjust_batch"
+    ? drinkStock.map((drink) => ({ id: drink.recipe_id, name: drink.name, unit: "batch", systemQuantity: drink.batch_count }))
+    : ingredientItems;
+  const adjustmentIsWhole = active === "adjust_batch" || wholeUnit(adjustmentItem?.unit ?? "");
+  const receiveInLiters = selectedReceiveItem?.operatorStockUnit === "L";
+  const wasteInLiters = wasteTarget === "inventory" && selectedWasteItem?.operatorStockUnit === "L";
   const receiveUnits = entryUnits(selectedReceiveItem?.unit ?? "", { allowPack: true });
-  const receiveInput = receiveUnits.find((unit) => unit.value === receiveEntryUnit) ?? receiveUnits[0];
+  const receiveInput = receiveInLiters ? litersEntry : receiveUnits.find((unit) => unit.value === receiveEntryUnit) ?? receiveUnits[0];
   const wasteBaseUnit = wasteTarget === "batch" ? "ml" : selectedWasteItem?.unit ?? "";
   const wasteUnits = entryUnits(wasteBaseUnit, { preparedDrink: wasteTarget === "batch" });
-  const wasteInput = wasteUnits.find((unit) => unit.value === wasteEntryUnit) ?? wasteUnits[0];
-  const receiveConversion = receiveAmount && selectedReceiveItem ? toBaseQuantity({ baseUnit: selectedReceiveItem.unit, inputUnit: receiveEntryUnit, quantity: receiveAmount, unitsPerPack: receivePackSize, allowPack: true }) : null;
-  const wasteConversion = wasteAmount && (selectedWasteItem || selectedWasteBatch) ? toBaseQuantity({ baseUnit: wasteBaseUnit, inputUnit: wasteEntryUnit, quantity: wasteAmount, preparedDrink: wasteTarget === "batch", maxBaseQuantity: wasteTarget === "batch" ? selectedWasteBatch?.remainingMl : selectedWasteItem?.systemQuantity }) : null;
+  const wasteInput = wasteInLiters ? litersEntry : wasteUnits.find((unit) => unit.value === wasteEntryUnit) ?? wasteUnits[0];
+  const receiveConversion = receiveAmount && selectedReceiveItem ? ingredientEntry(selectedReceiveItem, receiveEntryUnit, receiveAmount, receivePackSize) : null;
+  const wasteConversion = !wasteAmount ? null : wasteTarget === "batch"
+    ? selectedWasteBatch && toBaseQuantity({ baseUnit: wasteBaseUnit, inputUnit: wasteEntryUnit, quantity: wasteAmount, preparedDrink: true, maxBaseQuantity: selectedWasteBatch.remainingMl })
+    : selectedWasteItem && ingredientEntry(selectedWasteItem, wasteEntryUnit, wasteAmount, undefined, selectedWasteItem.systemQuantity);
   const formatQuantity = (quantity: number) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(quantity);
   const completedCounts = countSnapshot.filter((item) => {
     const value = countedValues[item.id];
     return value !== undefined && value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
   }).length;
+
+  function chooseAdjustment(item: CountItem | null) {
+    setAdjustmentItem(item ? { ...item } : null);
+    setAdjustmentValue(item ? String(stockDisplayQuantity(item, item.systemQuantity)) : "");
+  }
+
+  function chooseDiscard(ids: string[]) {
+    setSelectedDiscardIds(ids);
+    if (ids.length > 0 && ids.every((id) => expiredDiscardIdSet.has(id))) {
+      setDiscardReason("expired");
+    } else {
+      setDiscardReason((reason) => ids.length > 0 && reason !== "expired" ? reason : "");
+    }
+  }
 
   function openAction(kind: ActionKind) {
     if (pendingRef.current) return;
@@ -240,7 +341,13 @@ export function OperatorActions({
     setWasteAmount("");
     setSelectedWasteId("");
     setSelectedWasteBatchId("");
+    setDiscardSnapshot(kind === "discard" ? preparedBatches : []);
+    setSelectedDiscardIds([]);
     setDiscardReason("");
+    const defaultDrink = kind === "adjust_batch" && drinkStock.length === 1 ? drinkStock[0] : null;
+    chooseAdjustment(defaultDrink
+      ? { id: defaultDrink.recipe_id, name: defaultDrink.name, unit: "batch", systemQuantity: defaultDrink.batch_count }
+      : kind === "adjust_ingredient" && ingredientItems.length === 1 ? ingredientItems[0] : null);
     setWasteTarget("inventory");
     setBusinessDate(cashDay?.businessDate ?? todayInJakarta());
     setReconciliationValues({ opening: cashDay?.openingCash ?? 0, cash: 0, qris: 0, other: 0, refund: 0 });
@@ -258,7 +365,7 @@ export function OperatorActions({
     if (active) {
       if (!dialog.open) dialog.showModal();
       const frame = window.requestAnimationFrame(() => {
-        dialog.querySelector<HTMLElement>("#operator-action-title")?.focus();
+        dialogTitleRef.current?.focus();
       });
       return () => window.cancelAnimationFrame(frame);
     }
@@ -315,14 +422,35 @@ export function OperatorActions({
           p_note: `${action.reason}${action.note ? ` · ${action.note}` : ""}`,
         });
         if (error) throw error;
-      } else if (action.kind === "discard_batch") {
-        const { data, error } = await createClient().rpc("discard_remaining_batch", {
+      } else if (action.kind === "discard_batches") {
+        const { data, error } = await createClient().rpc(OPERATOR_RPC.discardRemainingBatches, {
           p_location_id: action.locationId,
-          p_batch_id: action.batchId,
+          p_batch_ids: action.batchIds,
           p_reason: action.reason,
         });
         if (error) throw error;
-        if (data === false) serverMessage = "Batch ini sudah tidak ada di stok.";
+        const discarded = Number(data);
+        serverMessage = discarded > 0
+          ? `${discarded} batch dikeluarkan dari stok.`
+          : "Batch terpilih sudah tidak ada di stok.";
+      } else if (action.kind === "adjust_batch") {
+        const { error } = await createClient().rpc(OPERATOR_RPC.adjustBatchStock, {
+          p_location_id: action.locationId,
+          p_recipe_id: action.recipeId,
+          p_expected_count: action.expectedCount,
+          p_target_count: action.targetCount,
+          p_request_id: action.requestId,
+        });
+        if (error) throw error;
+      } else if (action.kind === "adjust_ingredient") {
+        const { error } = await createClient().rpc(OPERATOR_RPC.adjustIngredientStock, {
+          p_location_id: action.locationId,
+          p_item_id: action.itemId,
+          p_expected_quantity: action.expectedQuantity,
+          p_target_quantity: action.targetQuantity,
+          p_request_id: action.requestId,
+        });
+        if (error) throw error;
       } else if (action.kind === "batch_waste") {
         const { error } = await createClient().rpc("record_batch_waste", {
           p_location_id: action.locationId,
@@ -363,12 +491,15 @@ export function OperatorActions({
         }
       }
       if (action.kind === "production") productionAttempt.current = null;
+      if (action.kind === "adjust_batch" || action.kind === "adjust_ingredient") adjustmentAttempt.current = null;
       const messages = {
         receive: "Penerimaan stok berhasil dicatat.",
         production: "Produksi berhasil dicatat.",
         waste: "Stok terbuang berhasil dicatat.",
         batch_waste: "Minuman terbuang berhasil dicatat.",
-        discard_batch: "Batch dikeluarkan dari stok.",
+        discard_batches: "Batch dikeluarkan dari stok.",
+        adjust_batch: "Stok batch berhasil diperbarui.",
+        adjust_ingredient: "Stok bahan berhasil diperbarui.",
         stock_opname: "Stok opname berhasil disimpan.",
         close_day: "Rekonsiliasi harian berhasil disimpan.",
       };
@@ -387,19 +518,21 @@ export function OperatorActions({
           : typeof error === "object" && error && "message" in error && typeof error.message === "string"
             ? error.message
             : "Terjadi kesalahan. Coba lagi.";
-      setFeedback({
-        tone: "error",
-        message:
-          message.includes("insufficient inventory for recipe item")
-            ? "Bahannya belum cukup. Cek stok bahan, lalu coba lagi."
-            : message.includes("only the active Master Recipe version")
-              ? "Resep baru saja diperbarui. Perbarui halaman lalu pilih minumannya lagi."
-              : message === "batch has not expired"
-                ? "Batch ini belum kedaluwarsa. Perbarui stok atau pilih alasan yang sesuai."
-                : message.includes("permission") || message.includes("function")
-                  ? "Aksi belum tersedia untuk akunmu. Hubungi admin Kawansela."
-                  : message,
-      });
+      let userMessage = message;
+      if (message.includes("stock changed")) {
+        userMessage = "Stok baru saja berubah. Tutup lalu buka lagi formulir untuk mencocokkan jumlah terbaru.";
+        try { await onCommitted?.(); } catch { /* Keep the stock conflict visible. */ }
+      } else if (message.includes("insufficient inventory for recipe item") ||
+        (action.kind === "adjust_batch" && message.includes("insufficient inventory"))) {
+        userMessage = "Bahannya belum cukup. Cek stok bahan, lalu coba lagi.";
+      } else if (message.includes("only the active Master Recipe version")) {
+        userMessage = "Resep baru saja diperbarui. Perbarui halaman lalu pilih minumannya lagi.";
+      } else if (message.includes("batch has not expired")) {
+        userMessage = "Ada batch terpilih yang belum kedaluwarsa. Pilih alasan yang sesuai.";
+      } else if (message.includes("permission") || message.includes("function")) {
+        userMessage = "Aksi belum tersedia untuk akunmu. Hubungi admin Kawansela.";
+      }
+      setFeedback({ tone: "error", message: userMessage });
     } finally {
       pendingRef.current = false;
       setPending(false);
@@ -423,7 +556,7 @@ export function OperatorActions({
       setFeedback({ tone: "error", message: "Pilih item yang benar." });
       return;
     }
-    const converted = toBaseQuantity({ baseUnit: item.unit, inputUnit: String(form.get("entryUnit") ?? "base"), quantity, unitsPerPack: String(form.get("unitsPerPack") ?? ""), allowPack: true });
+    const converted = ingredientEntry(item, receiveEntryUnit, quantity, String(form.get("unitsPerPack") ?? ""));
     if (!converted.ok) {
       setFeedback({ tone: "error", message: converted.error });
       return;
@@ -473,8 +606,35 @@ export function OperatorActions({
 
   function discardSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedWasteBatch || !discardReason) return;
-    void commit({ kind: "discard_batch", locationId, batchId: selectedWasteBatch.id, reason: discardReason });
+    if (!selectedDiscardIds.length || !discardReason || (discardReason === "expired" && !allSelectedExpired)) return;
+    void commit({ kind: "discard_batches", locationId, batchIds: selectedDiscardIds, reason: discardReason });
+  }
+
+  function adjustmentSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!adjustmentItem || (active !== "adjust_batch" && active !== "adjust_ingredient")) return;
+    const target = stockBaseQuantity(adjustmentItem, Number(adjustmentValue));
+    const max = active === "adjust_batch" ? maxBatchCount : maxIngredientQuantity;
+    if (!adjustmentValue.trim() || !Number.isFinite(target) || target < 0 || target > max || (adjustmentIsWhole && !Number.isInteger(target))) {
+      setFeedback({ tone: "error", message: "Masukkan jumlah stok yang valid." });
+      return;
+    }
+
+    const { id, systemQuantity } = adjustmentItem;
+    if (active === "adjust_batch" && target - systemQuantity > maxBatchIncrease) {
+      setFeedback({ tone: "error", message: "Tambahkan maksimal 50 batch sekali simpan." });
+      return;
+    }
+    const signature = JSON.stringify([active, locationId, id, systemQuantity, target]);
+    if (adjustmentAttempt.current?.signature !== signature) {
+      adjustmentAttempt.current = { signature, requestId: crypto.randomUUID() };
+    }
+    const { requestId } = adjustmentAttempt.current;
+    if (active === "adjust_batch") {
+      void commit({ kind: active, locationId, recipeId: id, expectedCount: systemQuantity, targetCount: target, requestId });
+    } else {
+      void commit({ kind: active, locationId, itemId: id, expectedQuantity: systemQuantity, targetQuantity: target, requestId });
+    }
   }
 
   function wasteSubmit(event: FormEvent<HTMLFormElement>) {
@@ -521,7 +681,7 @@ export function OperatorActions({
       setFeedback({ tone: "error", message: "Pilih item yang benar." });
       return;
     }
-    const converted = toBaseQuantity({ baseUnit: item.unit, inputUnit: String(form.get("entryUnit") ?? "base"), quantity, maxBaseQuantity: item.systemQuantity });
+    const converted = ingredientEntry(item, wasteEntryUnit, quantity, undefined, item.systemQuantity);
     if (!converted.ok) {
       setFeedback({ tone: "error", message: converted.error });
       return;
@@ -545,13 +705,14 @@ export function OperatorActions({
     }
     const counts = countSnapshot.map((item) => ({
       itemId: item.id,
-      physicalQuantity: Number(form.get(`count:${item.id}`)),
+      physicalQuantity: stockBaseQuantity(item, Number(form.get(`count:${item.id}`))),
     }));
     if (
       counts.some(
         (count) =>
           !Number.isFinite(count.physicalQuantity) ||
           count.physicalQuantity < 0 ||
+          count.physicalQuantity > maxIngredientQuantity ||
           (wholeUnit(countSnapshot.find((item) => item.id === count.itemId)?.unit ?? "") && !Number.isInteger(count.physicalQuantity)),
       )
     ) {
@@ -622,12 +783,21 @@ export function OperatorActions({
 
   const submitLabels: Record<ActionKind, string> = {
     receive: "Simpan stok masuk", production: "Simpan produksi", waste: "Simpan stok terbuang",
-    discard: "Keluarkan batch", count: "Simpan hasil hitung", close: "Simpan tutup hari",
+    discard: selectedDiscardIds.length ? `Keluarkan ${selectedDiscardIds.length} batch` : "Keluarkan batch",
+    adjust_batch: "Simpan stok", adjust_ingredient: "Simpan stok",
+    count: "Simpan hasil hitung", close: "Simpan tutup hari",
   };
+  const submitActions = {
+    receive: receiveSubmit, production: productionSubmit, waste: wasteSubmit, discard: discardSubmit,
+    adjust_batch: adjustmentSubmit, adjust_ingredient: adjustmentSubmit, count: countSubmit, close: closeSubmit,
+  };
+  const adjustmentOpen = active === "adjust_batch" || active === "adjust_ingredient";
+  const compactAction = active === "production" || active === "discard" || adjustmentOpen;
   const cannotSubmit = pending ||
     (active === "receive" && receiveItems.length === 0) ||
     (active === "production" && recipeVersions.length === 0) ||
-    (active === "discard" && (!selectedWasteBatch || !discardReason)) ||
+    (active === "discard" && (!selectedDiscardIds.length || !discardReason)) ||
+    (adjustmentOpen && (!adjustmentItem || !adjustmentValue.trim())) ||
     (active === "waste" && (wasteTarget === "inventory" ? countItems.length === 0 : preparedBatches.length === 0)) ||
     (active === "count" && (!countSnapshot.length || completedCounts !== countSnapshot.length));
 
@@ -640,7 +810,12 @@ export function OperatorActions({
       ) : null}
       <div className={`${styles.grid} ${visibleKinds.length === 1 ? styles.singleAction : ""}`}>
         {visibleKinds.map((kind) => (
-          <button className={styles.card} data-kind={kind} type="button" key={kind} onClick={() => openAction(kind)} disabled={(kind === "production" && !recipeVersions.length) || (kind === "discard" && !preparedBatches.length)}>
+          <button className={styles.card} data-kind={kind} type="button" key={kind} onClick={() => openAction(kind)} disabled={
+            (kind === "production" && !recipeVersions.length) ||
+            (kind === "discard" && !preparedBatches.length) ||
+            (kind === "adjust_batch" && !drinkStock.length) ||
+            (kind === "adjust_ingredient" && !ingredientItems.length)
+          }>
             <strong>{actionDetails[kind].title}</strong>
             {actionDetails[kind].summary ? <span>{actionDetails[kind].summary}</span> : null}
           </button>
@@ -649,8 +824,8 @@ export function OperatorActions({
       <dialog
         ref={dialogRef}
         className={styles.dialog}
-        aria-labelledby="operator-action-title"
-        aria-describedby="operator-action-description"
+        aria-labelledby={`${dialogId}-title`}
+        aria-describedby={`${dialogId}-description`}
         onCancel={(event) => { event.preventDefault(); closeAction(); }}
       >
         {active ? (
@@ -658,16 +833,16 @@ export function OperatorActions({
             key={active}
             className={styles.form}
             aria-busy={pending}
-            onSubmit={active === "receive" ? receiveSubmit : active === "production" ? productionSubmit : active === "waste" ? wasteSubmit : active === "discard" ? discardSubmit : active === "count" ? countSubmit : closeSubmit}
+            onSubmit={submitActions[active]}
           >
             <div className={styles.formHeader}>
               <div>
-                {active === "production" || active === "discard" ? null : <span className={styles.eyebrow}>OPERASIONAL GEROBAK</span>}
-                <h3 id="operator-action-title" tabIndex={-1}>{actionDetails[active].title}</h3>
+                {compactAction ? null : <span className={styles.eyebrow}>OPERASIONAL GEROBAK</span>}
+                <h3 id={`${dialogId}-title`} ref={dialogTitleRef} tabIndex={-1}>{actionDetails[active].title}</h3>
               </div>
               <button className={styles.close} type="button" disabled={pending} onClick={closeAction} aria-label="Batalkan dan tutup formulir">×</button>
             </div>
-            <p id="operator-action-description" className={styles.help}>{actionDetails[active].detail}</p>
+            <p id={`${dialogId}-description`} className={styles.help}>{actionDetails[active].detail}</p>
             {feedback ? (
               <div className={`${styles.feedback} ${feedback.tone === "error" ? styles.error : styles.success}`} role={feedback.tone === "error" ? "alert" : "status"} tabIndex={-1}>{feedback.message}</div>
             ) : null}
@@ -677,26 +852,28 @@ export function OperatorActions({
                   <label>Item yang diterima
                     <select name="itemId" required value={selectedReceiveId} onChange={(event) => { setSelectedReceiveId(event.target.value); setReceiveEntryUnit("base"); setReceiveAmount(""); setReceivePackSize(""); }}>
                       <option value="" disabled>Pilih bahan atau kemasan</option>
-                      {receiveItems.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.unit}</option>)}
+                      {receiveItems.map((item) => <option key={item.id} value={item.id}>{item.name} · {stockDisplayUnit(item)}</option>)}
                     </select>
                   </label>
-                  <div className={styles.quantityGrid}>
-                    <label>Jumlah diterima
-                      <input name="quantity" type="number" min={receiveInput.min} step={receiveInput.step} inputMode={receiveInput.step === "1" ? "numeric" : "decimal"} aria-describedby="receive-unit-help receive-conversion" placeholder="Isi jumlah" value={receiveAmount} onChange={(event) => setReceiveAmount(event.target.value)} disabled={!selectedReceiveItem} required />
+                  <div className={receiveInLiters ? undefined : styles.quantityGrid}>
+                    <label>{receiveInLiters ? "Jumlah diterima (L)" : "Jumlah diterima"}
+                      <input name="quantity" type="number" min={receiveInput.min} step={receiveInput.step} inputMode={receiveInput.step === "1" ? "numeric" : "decimal"} aria-describedby={receiveInLiters ? undefined : "receive-unit-help receive-conversion"} placeholder="Isi jumlah" value={receiveAmount} onChange={(event) => setReceiveAmount(event.target.value)} disabled={!selectedReceiveItem} required />
                     </label>
-                    <label>Satuan
+                    {!receiveInLiters ? <label>Satuan
                       <select name="entryUnit" value={receiveEntryUnit} onChange={(event) => { setReceiveEntryUnit(event.target.value as EntryUnit); setReceiveAmount(""); setReceivePackSize(""); }} disabled={!selectedReceiveItem}>
                         {receiveUnits.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}
                       </select>
-                    </label>
+                    </label> : null}
                   </div>
                   {receiveEntryUnit === "pack" ? <label>Isi setiap pak ({selectedReceiveItem?.unit})
                     <input name="unitsPerPack" type="number" min="1" step="1" inputMode="numeric" value={receivePackSize} onChange={(event) => setReceivePackSize(event.target.value)} placeholder="Cek jumlah pada kemasan" required />
                   </label> : null}
-                  <p className={styles.help} id="receive-unit-help">{receiveEntryUnit === "pack" ? "Isi jumlah satuan dalam satu pak sesuai kemasan. Sistem tidak menebak isi pak." : receiveEntryUnit === "liter" ? "Masukkan liter sesuai nota. 1 liter = 1.000 ml." : receiveEntryUnit === "kilogram" ? "Masukkan kg sesuai nota. 1 kg = 1.000 g." : unitHelp(selectedReceiveItem?.unit ?? "")}</p>
-                  <div className={`${styles.conversionPreview} ${receiveConversion && !receiveConversion.ok ? styles.conversionError : ""}`} id="receive-conversion" role="status">
-                    {receiveConversion ? receiveConversion.ok ? `Stok bertambah: ${formatQuantity(receiveConversion.quantity)} ${selectedReceiveItem?.unit}` : receiveConversion.error : "Pilih item, lalu masukkan jumlah dan satuannya."}
-                  </div>
+                  {!receiveInLiters ? <p className={styles.help} id="receive-unit-help">{receiveEntryUnit === "pack" ? "Isi jumlah satuan dalam satu pak sesuai kemasan. Sistem tidak menebak isi pak." : receiveEntryUnit === "liter" ? "Masukkan liter sesuai nota. 1 liter = 1.000 ml." : receiveEntryUnit === "kilogram" ? "Masukkan kg sesuai nota. 1 kg = 1.000 g." : unitHelp(selectedReceiveItem?.unit ?? "")}</p> : null}
+                  {!receiveInLiters || (receiveConversion && !receiveConversion.ok) ? (
+                    <div className={`${styles.conversionPreview} ${receiveConversion && !receiveConversion.ok ? styles.conversionError : ""}`} id="receive-conversion" role="status">
+                      {receiveConversion ? receiveConversion.ok ? `Stok bertambah: ${formatQuantity(receiveConversion.quantity)} ${selectedReceiveItem?.unit}` : receiveConversion.error : "Pilih item, lalu masukkan jumlah dan satuannya."}
+                    </div>
+                  ) : null}
                   <label>Nomor nota / surat jalan <span className={styles.optional}>(opsional)</span>
                     <input name="reference" maxLength={180} placeholder="Contoh: INV-1024" />
                   </label>
@@ -723,24 +900,72 @@ export function OperatorActions({
 
               {active === "discard" ? (
                 <>
-                  <label>Batch yang dibuang
-                    <select required value={selectedWasteBatchId} onChange={(event) => {
-                      const batch = preparedBatches.find((item) => item.id === event.target.value);
-                      setSelectedWasteBatchId(event.target.value);
-                      setDiscardReason(batch?.expired ? "expired" : "");
-                    }}>
-                      <option value="" disabled>Pilih batch</option>
-                      {preparedBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}
-                    </select>
-                  </label>
+                  <div>
+                    {expiredDiscardIds.length ? (
+                      <button className={`${styles.secondary} ${styles.expiryShortcut}`} type="button" onClick={() => chooseDiscard(expiredDiscardIds)}>
+                        Pilih semua kedaluwarsa
+                      </button>
+                    ) : null}
+                    <fieldset className={styles.discardPicker}>
+                      <legend>Batch yang dibuang</legend>
+                      <div className={styles.discardList}>
+                        {discardSnapshot.map((batch) => (
+                          <label key={batch.id} className={styles.discardRow}>
+                            <input
+                              type="checkbox"
+                              checked={selectedDiscardIds.includes(batch.id)}
+                              onChange={(event) => chooseDiscard(event.target.checked
+                                ? [...selectedDiscardIds, batch.id]
+                                : selectedDiscardIds.filter((id) => id !== batch.id))}
+                            />
+                            <span>{batch.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </div>
                   <label>Alasan
-                    <select required disabled={!selectedWasteBatch} value={discardReason} onChange={(event) => setDiscardReason(event.target.value as DiscardReason | "")}>
+                    <select required disabled={!selectedDiscardIds.length} value={discardReason} onChange={(event) => setDiscardReason(event.target.value as DiscardReason | "")}>
                       <option value="" disabled>Pilih alasan</option>
                       {Object.entries(discardReasons).map(([value, label]) => (
-                        <option key={value} value={value} disabled={value === "expired" && !selectedWasteBatch?.expired}>{label}</option>
+                        <option key={value} value={value} disabled={value === "expired" && !allSelectedExpired}>{label}</option>
                       ))}
                     </select>
                   </label>
+                </>
+              ) : null}
+
+              {adjustmentOpen ? (
+                <>
+                  <label>{active === "adjust_batch" ? "Minuman" : "Bahan atau kemasan"}
+                    <select
+                      required
+                      value={adjustmentItem?.id ?? ""}
+                      onChange={(event) => chooseAdjustment(stockOptions.find((item) => item.id === event.target.value) ?? null)}
+                    >
+                      <option value="" disabled>{active === "adjust_batch" ? "Pilih minuman" : "Pilih bahan atau kemasan"}</option>
+                      {adjustmentItem && !stockOptions.some((item) => item.id === adjustmentItem.id) ? (
+                        <option value={adjustmentItem.id}>{adjustmentItem.name}</option>
+                      ) : null}
+                      {stockOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label>{adjustmentItem ? `Jumlah fisik (${stockDisplayUnit(adjustmentItem)})` : "Jumlah fisik"}
+                    <input
+                      type="number"
+                      required
+                      disabled={!adjustmentItem}
+                      min="0"
+                      max={active === "adjust_batch" ? maxBatchCount : adjustmentItem ? stockDisplayQuantity(adjustmentItem, maxIngredientQuantity) : undefined}
+                      step={adjustmentIsWhole ? "1" : adjustmentItem?.operatorStockUnit === "L" ? litersEntry.step : "0.001"}
+                      inputMode={adjustmentIsWhole ? "numeric" : "decimal"}
+                      value={adjustmentValue}
+                      onChange={(event) => setAdjustmentValue(event.target.value)}
+                    />
+                  </label>
+                  {active === "adjust_batch" && adjustmentItem && adjustmentValue.trim() && Number(adjustmentValue) < adjustmentItem.systemQuantity ? (
+                    <p className={styles.help}>Batch terbaru akan dikeluarkan dulu.</p>
+                  ) : null}
                 </>
               ) : null}
 
@@ -754,7 +979,7 @@ export function OperatorActions({
                     <label>Item yang dibuang
                       <select name="itemId" required value={selectedWasteId} onChange={(event) => { setSelectedWasteId(event.target.value); setWasteEntryUnit("base"); setWasteAmount(""); }}>
                         <option value="" disabled>Pilih bahan atau kemasan</option>
-                        {countItems.map((item) => <option key={item.id} value={item.id}>{item.name} · tersedia {item.systemQuantity} {item.unit}</option>)}
+                        {countItems.map((item) => <option key={item.id} value={item.id}>{item.name} · tersedia {stockDisplayQuantity(item, item.systemQuantity)} {stockDisplayUnit(item)}</option>)}
                       </select>
                     </label>
                   ) : (
@@ -765,20 +990,22 @@ export function OperatorActions({
                       </select>
                     </label>
                   )}
-                  <div className={styles.quantityGrid}>
-                    <label>Jumlah dibuang
-                      <input name="quantity" type="number" min={wasteInput.min} step={wasteInput.step} inputMode={wasteInput.step === "1" ? "numeric" : "decimal"} placeholder="Isi jumlah" value={wasteAmount} onChange={(event) => setWasteAmount(event.target.value)} disabled={wasteTarget === "batch" ? !selectedWasteBatch : !selectedWasteItem} aria-describedby="waste-unit-help waste-conversion" required />
+                  <div className={wasteInLiters ? undefined : styles.quantityGrid}>
+                    <label>{wasteInLiters ? "Jumlah dibuang (L)" : "Jumlah dibuang"}
+                      <input name="quantity" type="number" min={wasteInput.min} step={wasteInput.step} inputMode={wasteInput.step === "1" ? "numeric" : "decimal"} placeholder="Isi jumlah" value={wasteAmount} onChange={(event) => setWasteAmount(event.target.value)} disabled={wasteTarget === "batch" ? !selectedWasteBatch : !selectedWasteItem} aria-describedby={wasteInLiters ? undefined : "waste-unit-help waste-conversion"} required />
                     </label>
-                    <label>Satuan
+                    {!wasteInLiters ? <label>Satuan
                       <select name="entryUnit" value={wasteEntryUnit} onChange={(event) => { setWasteEntryUnit(event.target.value as EntryUnit); setWasteAmount(""); }} disabled={wasteTarget === "batch" ? !selectedWasteBatch : !selectedWasteItem}>
                         {wasteUnits.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}
                       </select>
-                    </label>
+                    </label> : null}
                   </div>
-                  <p className={styles.help} id="waste-unit-help">Masukkan jumlah yang dibuang, bukan sisa stok. {wasteEntryUnit === "glass" ? "Gunakan gelas utuh atau setengah gelas (0,5). Untuk volume lain, pilih ml." : wasteTarget === "batch" ? "Gunakan ml bulat untuk volume sebagian gelas." : wasteEntryUnit === "liter" ? "1 liter = 1.000 ml." : wasteEntryUnit === "kilogram" ? "1 kg = 1.000 g." : unitHelp(selectedWasteItem?.unit ?? "")}</p>
-                  <div className={`${styles.conversionPreview} ${wasteConversion && !wasteConversion.ok ? styles.conversionError : ""}`} id="waste-conversion" role="status">
-                    {wasteConversion ? wasteConversion.ok ? `Stok berkurang: ${formatQuantity(wasteConversion.quantity)} ${wasteBaseUnit}` : wasteConversion.error : "Pilih stok, lalu masukkan jumlah dan satuannya."}
-                  </div>
+                  {!wasteInLiters ? <p className={styles.help} id="waste-unit-help">Masukkan jumlah yang dibuang, bukan sisa stok. {wasteEntryUnit === "glass" ? "Gunakan gelas utuh atau setengah gelas (0,5). Untuk volume lain, pilih ml." : wasteTarget === "batch" ? "Gunakan ml bulat untuk volume sebagian gelas." : wasteEntryUnit === "liter" ? "1 liter = 1.000 ml." : wasteEntryUnit === "kilogram" ? "1 kg = 1.000 g." : unitHelp(selectedWasteItem?.unit ?? "")}</p> : null}
+                  {!wasteInLiters || (wasteConversion && !wasteConversion.ok) ? (
+                    <div className={`${styles.conversionPreview} ${wasteConversion && !wasteConversion.ok ? styles.conversionError : ""}`} id="waste-conversion" role="status">
+                      {wasteConversion ? wasteConversion.ok ? `Stok berkurang: ${formatQuantity(wasteConversion.quantity)} ${wasteBaseUnit}` : wasteConversion.error : "Pilih stok, lalu masukkan jumlah dan satuannya."}
+                    </div>
+                  ) : null}
                   <label>Alasan
                     <select name="reason" defaultValue="" required>
                       <option value="" disabled>Pilih alasan</option><option value="expired">Kedaluwarsa</option><option value="spill">Tumpah</option><option value="damaged">Rusak</option><option value="remake">Salah buat</option><option value="other">Lainnya</option>
@@ -799,9 +1026,12 @@ export function OperatorActions({
                     {countSnapshot.map((item) => {
                       const value = countedValues[item.id] ?? "";
                       const valid = value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
+                      const unit = stockDisplayUnit(item);
+                      const displayedQuantity = stockDisplayQuantity(item, item.systemQuantity);
+                      const format = item.operatorStockUnit === "L" ? litersNumber.format : formatQuantity;
                       return <label key={item.id} className={styles.countRow}>
-                        <span><strong>{item.name}</strong><small>Stok sistem: {item.systemQuantity} {item.unit}</small><small>{valid ? `Selisih: ${Number(value) - item.systemQuantity} ${item.unit}` : "Belum dihitung"}</small></span>
-                        <span className={styles.countInput}><input name={`count:${item.id}`} aria-label={`Jumlah fisik ${item.name} dalam ${item.unit}`} type="number" min="0" step={wholeUnit(item.unit) ? "1" : "0.001"} inputMode={wholeUnit(item.unit) ? "numeric" : "decimal"} value={value} onChange={(event) => setCountedValues((values) => ({ ...values, [item.id]: event.target.value }))} placeholder="Isi hasil" required /><span>{item.unit}</span></span>
+                        <span><strong>{item.name}</strong><small>Stok sistem: {format(displayedQuantity)} {unit}</small><small>{valid ? `Selisih: ${format(Number(value) - displayedQuantity)} ${unit}` : "Belum dihitung"}</small></span>
+                        <span className={styles.countInput}><input name={`count:${item.id}`} aria-label={`Jumlah fisik ${item.name} dalam ${unit}`} type="number" min="0" max={stockDisplayQuantity(item, maxIngredientQuantity)} step={wholeUnit(item.unit) ? "1" : item.operatorStockUnit === "L" ? litersEntry.step : "0.001"} inputMode={wholeUnit(item.unit) ? "numeric" : "decimal"} value={value} onChange={(event) => setCountedValues((values) => ({ ...values, [item.id]: event.target.value }))} placeholder="Isi hasil" required /><span>{unit}</span></span>
                       </label>;
                     })}
                     {!countSnapshot.length ? <p className={styles.help}>Belum ada stok yang dapat dihitung untuk gerobak ini.</p> : null}
@@ -822,7 +1052,7 @@ export function OperatorActions({
                     {cashDay ? <input name="otherCashIn" type="hidden" value="0" /> : <label>Tunai masuk di luar penjualan (Rp)<input name="otherCashIn" type="number" min="0" step="1" inputMode="numeric" defaultValue="0" onChange={(event) => setReconciliationValues((value) => ({ ...value, other: Number(event.target.value) || 0 }))} required /></label>}
                     <label>Refund tunai di luar POS (Rp)<input name="cashRefund" type="number" min="0" step="1" inputMode="numeric" defaultValue="0" onChange={(event) => setReconciliationValues((value) => ({ ...value, refund: Number(event.target.value) || 0 }))} aria-describedby="refund-help" required /></label>
                   </div>
-                  <p id="refund-help" className={styles.help}>Refund: isi 0 jika pengembalian dana sudah dicatat di Loyverse. Untuk QRIS, gunakan total sebelum biaya penyedia. {cashDay ? "Pengeluaran mengikuti catatan kas yang sudah disimpan." : "Formulir ini belum mencatat pengeluaran usaha."}</p>
+                  <p id="refund-help" className={styles.help}>Untuk QRIS, gunakan total pembayaran sebelum biaya penyedia. {cashDay ? "Pengeluaran mengikuti catatan kas yang sudah disimpan." : "Formulir ini belum mencatat pengeluaran usaha."}</p>
                   <div className={styles.reconciliationPreview} aria-live="polite">
                     <strong>Periksa sebelum menyimpan</strong>
                     {cashDay ? <><span>Modal awal tersimpan: {rupiah.format(cashDay.openingCash)}</span><span>Penjualan tunai bersih: +{rupiah.format(expectedCashSales)}</span><span>Kas masuk tercatat: +{rupiah.format(cashDay.incomeTotal)}</span><span>Pengeluaran tercatat: −{rupiah.format(cashDay.expenseTotal)}</span>{reconciliationValues.refund ? <span>Refund di luar POS: −{rupiah.format(reconciliationValues.refund)}</span> : null}</> : null}
@@ -837,7 +1067,7 @@ export function OperatorActions({
               ) : null}
             </fieldset>
             <div className={styles.formFooter}>
-              {active === "production" || active === "discard" ? null : <button className={styles.secondary} type="button" disabled={pending} onClick={closeAction}>Batal</button>}
+              {compactAction ? null : <button className={styles.secondary} type="button" disabled={pending} onClick={closeAction}>Batal</button>}
               <button className={styles.primary} type="submit" disabled={cannotSubmit}>{pending ? "Menyimpan…" : submitLabels[active]}</button>
             </div>
             {pending ? <p className={styles.help} role="status">Tunggu sampai penyimpanan selesai sebelum menutup formulir.</p> : null}
