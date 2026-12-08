@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
       account: {
         id: membershipId, userId: createdUser.id, email,
         displayName: displayName ?? "Tanpa nama", storedDisplayName: displayName,
-        locationId, location, role, lastSignInAt: null, mustChangePassword: mode === "create",
+        locationId, location, role, accessSuspended: false, accessVersion: 0, lastSignInAt: null, mustChangePassword: mode === "create",
       },
     }, { status: 201 });
   } catch {

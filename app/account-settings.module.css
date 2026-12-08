@@ -168,3 +168,25 @@
   .panelHead .primary { width: 100%; }
   .actions { display: grid; grid-template-columns: 1fr; }
 }
+
+.accessActions {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.accessActions small { color: var(--muted); }
+.accessDanger {
+  min-height: 48px;
+  border: 1px solid #b98976;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: #fff0eb;
+  color: #76281b;
+  font-size: .875rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.blocked { margin: auto; max-width: 520px; padding: 30px 16px; }
+.blocked h1 { margin: 0; font-size: 1.35rem; }

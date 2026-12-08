@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { DashboardShell } from "./dashboard-shell";
 import { StockActorProvider } from "./stock-movement-pending";
+import { OperatorAccessBlocked, OperatorAccessGuard } from "./operator-access";
 import { ForcePasswordChange } from "./force-password-change";
 
 export default async function Dashboard() {
@@ -11,11 +12,10 @@ export default async function Dashboard() {
   const userMetadata = claims.claims.user_metadata as
     | { must_change_password?: boolean }
     | undefined;
-  if (userMetadata?.must_change_password) return <ForcePasswordChange />;
 
   const { data: membership } = await supabase
     .from("memberships")
-    .select("role, locations(id, name, city, code, is_active, timezone)")
+    .select("role, access_suspended, locations(id, name, city, code, is_active, timezone)")
     .eq("user_id", claims.claims.sub)
     .maybeSingle();
 
@@ -33,6 +33,8 @@ export default async function Dashboard() {
     );
 
   const master = membership.role === "master";
+  if (!master && membership.access_suspended) return <OperatorAccessBlocked />;
+  if (userMetadata?.must_change_password) return <ForcePasswordChange />;
   const location = Array.isArray(membership.locations)
     ? membership.locations[0]
     : membership.locations;
@@ -47,7 +49,7 @@ export default async function Dashboard() {
         </div>
       </main>
     );
-  return (
+  const dashboard = (
     <StockActorProvider actorId={claims.claims.sub}>
       <DashboardShell
         master={master}
@@ -65,4 +67,5 @@ export default async function Dashboard() {
       />
     </StockActorProvider>
   );
+  return master ? dashboard : <OperatorAccessGuard userId={claims.claims.sub}>{dashboard}</OperatorAccessGuard>;
 }

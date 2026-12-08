@@ -40,7 +40,7 @@ export async function GET() {
       access.admin.auth.admin.listUsers({ page: 1, perPage: 500 }),
       access.admin
         .from("memberships")
-        .select("id,user_id,location_id,role,display_name,locations(code,name)")
+        .select("id,user_id,location_id,role,display_name,access_suspended,access_version,locations(code,name)")
         .order("created_at"),
     ]);
   if (userError || membershipError)
@@ -63,6 +63,8 @@ export async function GET() {
       location: location
         ? { code: location.code, name: location.name }
         : null,
+      accessSuspended: membership.access_suspended,
+      accessVersion: membership.access_version,
       lastSignInAt: account?.last_sign_in_at ?? null,
       mustChangePassword: Boolean(account?.user_metadata?.must_change_password),
     };
@@ -115,6 +117,36 @@ async function updateOperatorProfile(
   }
 }
 
+async function setOperatorAccess(
+  session: Awaited<ReturnType<typeof createClient>>,
+  body: Record<string, unknown>,
+) {
+  const { userId, expectedLocationId, expectedVersion, suspended } = body;
+  if (typeof userId !== "string" || !uuidPattern.test(userId) ||
+    typeof expectedLocationId !== "string" || !uuidPattern.test(expectedLocationId) ||
+    typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) ||
+    expectedVersion < 0 || expectedVersion >= 2_147_483_647 || typeof suspended !== "boolean") {
+    return NextResponse.json({ error: "invalid_access_request" }, { status: 400 });
+  }
+  const { data, error } = await session.rpc("set_operator_access", {
+    p_user_id: userId,
+    p_expected_location_id: expectedLocationId,
+    p_expected_version: expectedVersion,
+    p_suspended: suspended,
+  });
+  if (!error && typeof data === "number") {
+    return NextResponse.json({ accessSuspended: suspended, accessVersion: data });
+  }
+  if (error?.code === "42501") return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  if (error?.message === "location unavailable") {
+    return NextResponse.json({ error: "location_unavailable" }, { status: 409 });
+  }
+  if (error?.message === "account access changed") {
+    return NextResponse.json({ error: "account_access_changed" }, { status: 409 });
+  }
+  return NextResponse.json({ error: "access_update_failed" }, { status: 500 });
+}
+
 export async function PATCH(request: NextRequest) {
   const access = await requireMaster();
   if ("error" in access)
@@ -126,6 +158,7 @@ export async function PATCH(request: NextRequest) {
     : {};
   const action = typeof body.action === "string" ? body.action : "";
 
+  if (action === "set_operator_access") return setOperatorAccess(access.session, body);
   if (action === "update_operator_profile") return updateOperatorProfile(access.session, body);
 
   if (action === "change_self_password") {

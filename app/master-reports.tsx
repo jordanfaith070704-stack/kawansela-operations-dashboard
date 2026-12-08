@@ -121,6 +121,8 @@ function labelAction(action: string) {
   if (action === "INSERT") return "Dibuat";
   if (action === "CREATE_OPERATOR") return "Akun operator dibuat";
   if (action === "INVITE_OPERATOR") return "Undangan operator dibuat";
+  if (action === "operator_access_suspended") return "Akses operator dinonaktifkan";
+  if (action === "operator_access_restored") return "Akses operator diaktifkan kembali";
   if (action === "UPDATE") return "Diubah";
   if (action === "DELETE") return "Dihapus";
   return action.replaceAll("_", " ");

@@ -18,13 +18,15 @@ export type ManagedAccount = {
   location: { code: string; name: string } | null;
   lastSignInAt: string | null;
   mustChangePassword: boolean;
+  accessSuspended: boolean;
+  accessVersion: number;
 };
 type Location = { id: string; code: string; name: string; is_active: boolean };
 type View =
   | { kind: "list" }
   | { kind: "add"; fromShortcut?: boolean }
   | { kind: "master" }
-  | { kind: "operator" | "reset" | "edit"; accountId: string };
+  | { kind: "operator" | "reset" | "edit" | "access"; accountId: string };
 type Message = { tone: "success" | "error"; text: string };
 
 const signInDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
@@ -245,6 +247,48 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
     }
   }
 
+  async function changeOperatorAccess(account: ManagedAccount) {
+    if (!beginWrite("access")) return;
+    const suspended = !account.accessSuspended;
+    try {
+      const { response, body } = await fetchJson<{
+        accessSuspended?: boolean; accessVersion?: number; error?: string;
+      }>("/api/admin/accounts", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "set_operator_access", userId: account.userId,
+          expectedLocationId: account.locationId, expectedVersion: account.accessVersion,
+          suspended,
+        }),
+      });
+      if (!response.ok || body.accessSuspended !== suspended || typeof body.accessVersion !== "number") {
+        if (body.error === "location_unavailable") {
+          setMessage({ tone: "error", text: "Aktifkan gerobaknya terlebih dahulu sebelum memulihkan akses." });
+        } else {
+          setView({ kind: "operator", accountId: account.id });
+          setMessage({ tone: "error", text: body.error === "account_access_changed"
+            ? "Status akun sudah berubah. Periksa status terbaru."
+            : "Perubahan akses belum terkonfirmasi. Periksa status terbaru sebelum mencoba lagi." });
+        }
+        void load();
+        return;
+      }
+      const accessVersion = body.accessVersion;
+      setAccounts(previous => previous?.map(item => item.id === account.id
+        ? { ...item, accessSuspended: suspended, accessVersion } : item) ?? null);
+      setView({ kind: "operator", accountId: account.id });
+      setMessage({ tone: "success", text: suspended ? "Akses operator dinonaktifkan." : "Akses operator diaktifkan kembali." });
+      void load();
+    } catch {
+      setView({ kind: "operator", accountId: account.id });
+      setMessage({ tone: "error", text: "Perubahan akses belum terkonfirmasi. Periksa status terbaru sebelum mencoba lagi." });
+      void load();
+    } finally {
+      finishWrite();
+    }
+  }
+
   async function generateRecoveryLink(account: ManagedAccount) {
     if (!beginWrite("recovery")) return;
     setRecoveryLink("");
@@ -345,7 +389,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                         </span>
                         <span className={styles.accountLocation}>
                           <strong>{accountLocation(account)}</strong>
-                          <small>{inactiveCart(account) ? "Gerobak nonaktif" : account.mustChangePassword ? "Perlu ganti kata sandi" : !account.lastSignInAt ? "Belum pernah masuk" : accountRole(account)}</small>
+                          <small>{account.accessSuspended ? "Akses nonaktif" : inactiveCart(account) ? "Gerobak nonaktif" : account.mustChangePassword ? "Perlu ganti kata sandi" : !account.lastSignInAt ? "Belum pernah masuk" : accountRole(account)}</small>
                         </span>
                         <span className={styles.chevron} aria-hidden="true" />
                       </button>
@@ -436,9 +480,27 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
           <section className={styles.panel} aria-labelledby="operator-detail-title">
             <h2 ref={heading} tabIndex={-1} id="operator-detail-title">
               {view.kind === "reset" ? "Atur kata sandi sementara"
-                : view.kind === "edit" ? "Edit akun operator" : selected.displayName}
+                : view.kind === "edit" ? "Edit akun operator"
+                  : view.kind === "access" ? selected.accessSuspended ? "Aktifkan kembali akses" : "Nonaktifkan akses"
+                    : selected.displayName}
             </h2>
-            {view.kind === "edit" && selected.role === "operator" ? (
+            {view.kind === "access" ? (
+              <>
+                <p><strong>{selected.displayName}</strong> · {selected.email}</p>
+                <p>{selected.accessSuspended
+                  ? `Operator akan bisa membuka dashboard gerobak ${selected.location?.name ?? ""} lagi.`
+                  : "Operator akan kehilangan akses Kasir, Stok, dan Laporan. Riwayat penjualan tetap tersimpan."}</p>
+                {status}
+                <div className={styles.actions}>
+                  <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                    onClick={() => open({ kind: "operator", accountId: selected.id })}>Batal</button>
+                  <button type="button" className={selected.accessSuspended ? styles.primary : styles.accessDanger} disabled={Boolean(pending)}
+                    onClick={() => void changeOperatorAccess(selected)}>
+                    {pending === "access" ? "Menyimpan…" : selected.accessSuspended ? "Aktifkan kembali" : "Nonaktifkan akses"}
+                  </button>
+                </div>
+              </>
+            ) : view.kind === "edit" && selected.role === "operator" ? (
               <>
                 <p>{selected.email}</p>
                 {status}
@@ -489,9 +551,10 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                   <div><dt>Email</dt><dd>{selected.email}</dd></div>
                   <div><dt>Gerobak</dt><dd>{accountLocation(selected)}{inactiveCart(selected) ? " (nonaktif)" : ""}</dd></div>
                   <div><dt>Peran</dt><dd>{accountRole(selected)}</dd></div>
+                  <div><dt>Akses</dt><dd>{selected.accessSuspended ? "Nonaktif" : inactiveCart(selected) ? "Gerobak nonaktif" : "Aktif"}</dd></div>
                   <div><dt>Terakhir masuk</dt><dd>{lastSignIn(selected)}</dd></div>
                 </dl>
-                {selected.mustChangePassword ? <p className={styles.passwordNotice}>Perlu mengganti kata sandi saat masuk.</p> : null}
+                {selected.mustChangePassword && !selected.accessSuspended ? <p className={styles.passwordNotice}>Perlu mengganti kata sandi saat masuk.</p> : null}
                 {status}
                 <div className={styles.actions}>
                   {selected.role === "operator" ? (
@@ -506,6 +569,14 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                   </button>
                 </div>
                 {recoveryResult}
+                <div className={styles.accessActions}>
+                  <button type="button" className={selected.accessSuspended ? styles.primary : styles.accessDanger}
+                    disabled={Boolean(pending) || (selected.accessSuspended && Boolean(inactiveCart(selected)))}
+                    onClick={() => open({ kind: "access", accountId: selected.id })}>
+                    {selected.accessSuspended ? "Aktifkan kembali akses" : "Nonaktifkan akses"}
+                  </button>
+                  {selected.accessSuspended && inactiveCart(selected) ? <small>Aktifkan gerobaknya terlebih dahulu.</small> : null}
+                </div>
               </>
             )}
           </section>
