@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import styles from "./operator-register.module.css";
 
@@ -7,7 +8,6 @@ export type RegisterMenuItem = {
   id: string;
   name: string;
   price: number;
-  batchCount: number | null;
   availableCups: number | null;
 };
 
@@ -221,7 +221,7 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
           {clock.label.format(now)} · {clock.zoneLabel}
         </time>
         {today ? (
-          <span><strong>{number.format(today.cups)} gelas</strong> · {currency.format(today.revenue)}</span>
+          <span><strong>{number.format(today.cups)} gelas terjual</strong> · {currency.format(today.revenue)}</span>
         ) : null}
       </div>
 
@@ -240,28 +240,33 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
 
       {menu?.length ? (
         <ul className={styles.menu} aria-label="Menu minuman">
-          {menu.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                aria-pressed={selectedId === item.id}
-                className={styles.menuItem}
-                disabled={locked || !item.availableCups}
-                onClick={() => chooseProduct(item)}
-              >
-                <strong>{item.name}</strong>
-                <span>{currency.format(item.price)}</span>
-                {item.availableCups === 0 || item.batchCount !== null ? (
-                  <small>
-                    {item.batchCount !== null ? `${number.format(item.batchCount)} batch` : "Habis"}
-                    {item.availableCups !== null && item.availableCups > 0
-                      ? ` · ${number.format(item.availableCups)} gelas siap jual`
-                      : item.availableCups === 0 && item.batchCount ? " · Belum bisa dijual" : null}
-                  </small>
-                ) : null}
-              </button>
-            </li>
-          ))}
+          {menu.map((item) => {
+            const isAmericano = item.name.normalize("NFKC").trim().toLocaleLowerCase("id-ID") === "americano";
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-pressed={selectedId === item.id}
+                  className={styles.menuItem}
+                  disabled={locked || !item.availableCups}
+                  onClick={() => chooseProduct(item)}
+                >
+                  <span className={styles.menuInfo}>
+                    <strong>{item.name}</strong>
+                    <span>{currency.format(item.price)}</span>
+                  </span>
+                  {isAmericano ? (
+                    <Image src="/menu/americano.webp" alt="" width={56} height={56} className={styles.menuPhoto} />
+                  ) : null}
+                  <span className={styles.menuStock} data-available={Boolean(item.availableCups)}>
+                    {item.availableCups === null ? "Stok belum dimuat" : (
+                      <><strong>{number.format(item.availableCups)}</strong> gelas siap jual</>
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : !error ? (
         <p className={styles.notice} role="status">{menu ? "Belum ada menu untuk dijual." : "Memuat menu…"}</p>

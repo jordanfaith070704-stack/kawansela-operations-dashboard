@@ -32,12 +32,14 @@
 
 .menuItem {
   display: grid;
-  align-content: start;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(48px, 1fr) auto;
+  align-items: start;
+  gap: 7px;
   width: 100%;
   height: 100%;
-  min-height: 98px;
-  padding: 12px;
+  min-height: 108px;
+  padding: 10px;
   border: 1px solid var(--line, #d7ccbb);
   border-radius: 14px;
   background: var(--paper, #fffcf6);
@@ -47,24 +49,51 @@
   overflow-wrap: anywhere;
 }
 
-.menuItem strong { font-size: 1.0625rem; }
-.menuItem span { font-size: .875rem; font-weight: 700; }
-.menuItem small { color: var(--muted, #605a4f); font-size: .8125rem; }
+.menuInfo { min-width: 0; display: grid; gap: 3px; align-content: start; }
+.menuInfo > strong { font-size: clamp(.875rem, 4vw, 1.0625rem); }
+.menuInfo > span { color: var(--muted, #605a4f); font-size: .8125rem; font-weight: 700; }
+
+.menuPhoto {
+  display: block;
+  width: clamp(36px, 11vw, 56px);
+  height: clamp(36px, 11vw, 56px);
+  border-radius: 9px;
+  background: var(--cream, #f3ebdd);
+  object-fit: cover;
+}
+
+.menuStock {
+  grid-column: 1 / -1;
+  display: block;
+  padding-top: 6px;
+  border-top: 1px solid var(--line, #d7ccbb);
+  color: var(--muted, #605a4f);
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.menuStock strong { font-size: 1.125rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.menuStock[data-available="true"] { color: var(--green, #244d36); }
 .menuItem[aria-pressed="true"] { border-color: var(--green, #244d36); background: #e8eee3; box-shadow: inset 0 0 0 1px var(--green, #244d36); }
 .menuItem:hover:not(:disabled) { border-color: var(--green, #244d36); }
 
+@media (prefers-reduced-motion: no-preference) {
+  .menuItem { transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease; }
+  .menuItem:active:not(:disabled) { transform: scale(.98); }
+}
+
 .order {
   position: sticky;
-  bottom: 0;
+  bottom: var(--operator-nav-height, 0px);
   z-index: 1;
   align-self: end;
   display: grid;
   gap: 12px;
   min-width: 0;
-  max-height: 85dvh;
+  max-height: min(85dvh, calc(100dvh - var(--operator-nav-height, 0px) - 72px));
   overflow: auto;
   margin: 0;
-  padding: 12px 12px max(12px, env(safe-area-inset-bottom));
+  padding: 12px;
   border: 1px solid var(--line, #d7ccbb);
   border-radius: 16px;
   background: var(--paper, #fffcf6);

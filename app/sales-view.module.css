@@ -158,9 +158,10 @@
 .reportDate { color: var(--sales-muted); font-size: 14px; font-weight: 650; }
 .menuList { margin: 10px 0 0; padding: 0; list-style: none; }
 .menuRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; padding: 10px 0; border-top: 1px solid var(--sales-line); }
-.menuRow > strong { min-width: 0; overflow-wrap: anywhere; }
+.menuName { display: grid; justify-items: start; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.menuName small { color: var(--sales-olive); background: #e5eadb; border-radius: 5px; padding: 1px 6px; font-weight: 700; }
 .menuRow > div { display: grid; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
-.menuRow small { color: var(--sales-muted); font-size: 13px; }
+.menuRow > div small { color: var(--sales-muted); font-size: 13px; }
 .menuNotice { margin-top: 10px !important; color: var(--sales-muted); font-size: 15px; }
 .reportDetails { min-width: 0; border: 1px solid var(--sales-line); border-radius: 14px; background: var(--sales-paper); }
 .reportDetails > summary { display: flex; min-height: 54px; align-items: center; gap: 12px; padding: 12px 16px; color: var(--sales-olive); cursor: pointer; font-weight: 750; list-style: none; }

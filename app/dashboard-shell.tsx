@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LocationWizard } from "./location-wizard";
+import { OperatorMenuPrices } from "./operator-menu-prices";
 import { OperatorHome } from "./operator-home";
 import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator-register-navigation";
 import { OperatorRegisterScreen } from "./operator-register-screen";
@@ -138,7 +139,7 @@ export function DashboardShell({
             {isMaster ? locationName : null}
             <button className={styles.accountButton} type="button" onClick={signOut}>Keluar</button>
           </div>
-        ) : <OperatorRegisterNavigation active={active} onNavigate={navigate} />}
+        ) : null}
       </header>
       {isMaster ? (
         <div className={styles.context} aria-label="Konteks halaman">
@@ -188,6 +189,8 @@ export function DashboardShell({
           </section>
         ) : !isMaster && active === "Kasir" ? null : !isMaster && active === "Pengaturan" ? (
           <OperatorRegisterSettings onNavigate={navigate} onSignOut={signOut} />
+        ) : !isMaster && active === "Harga jual" && locationId ? (
+          <OperatorMenuPrices locationId={locationId} />
         ) : !isMaster && active === "Hari Ini" && locationId ? (
           <OperatorHome locationId={locationId} onNavigate={navigate} />
         ) : !isMaster && active === "Penjualan" && locationId ? (
@@ -232,6 +235,7 @@ export function DashboardShell({
           </>
         )}
       </main>
+      {!isMaster && locationId ? <OperatorRegisterNavigation active={active} onNavigate={navigate} /> : null}
     </div>
   );
 }

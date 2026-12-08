@@ -214,10 +214,8 @@ export function SalesView({
       const [salesResult, rollupResult, productResult, cartPerformanceResult] = await Promise.all([
         query,
         db.rpc("get_sales_rollup", { p_location_id: locationId, p_period: period }),
-        period === "day"
-          ? !master && locationId
-            ? db.rpc("get_operator_daily_sales", { p_location_id: locationId })
-            : Promise.resolve({ data: [], error: null })
+        master && period === "day"
+          ? Promise.resolve({ data: [], error: null })
           : db.rpc("get_sales_product_recap", { p_location_id: locationId, p_period: period }),
         period === "day" || !master
           ? Promise.resolve({ data: [], error: null })
@@ -345,6 +343,9 @@ export function SalesView({
   const max = Math.max(1, ...chart.map((entry) => entry.value));
   const periodLabel = period === "day" ? "hari ini" : period === "week" ? "7 hari" : "bulan ini";
   const soldProducts = productRecap.filter((product) => product.cups > 0);
+  const rankedMenu = master ? [] : [...soldProducts].sort((a, b) =>
+    b.cups - a.cups || a.product_name.localeCompare(b.product_name, "id"),
+  );
   const topProducts = soldProducts.slice(0, 5);
   const currentProductCups = productRecap.reduce((total, product) => total + product.cups, 0);
   const currentProductRevenue = productRecap.reduce((total, product) => total + product.revenue, 0);
@@ -465,7 +466,7 @@ export function SalesView({
       </div>);
   const salesMetrics = (<section className={styles.metrics}>
         <article className={styles.metric}>
-          <span>{master ? `OMZET TERCATAT · ${periodLabel.toUpperCase()}` : "Omzet"}</span>
+          <span>{master ? `OMZET TERCATAT · ${periodLabel.toUpperCase()}` : "Omzet tercatat"}</span>
           <strong>{metricValue(summary.revenue)}</strong>
         </article>
         <article className={styles.metric}>
@@ -544,7 +545,7 @@ export function SalesView({
           <article className={styles.panel}>
             <div className={styles.chartHead}>
               <div>
-                <h2>Produk terlaris</h2>
+                <h2>{master ? "Produk terlaris" : "Porsi penjualan per menu"}</h2>
                 <div className={styles.sub}>Berdasarkan jumlah cup · {periodLabel}</div>
               </div>
               {topProducts.length ? <span className={styles.chartCount}>{topProducts.length} PRODUK</span> : null}
@@ -613,23 +614,25 @@ export function SalesView({
         {salesMetrics}
         {reportWarning}
         <article className={styles.panel}>
-          <h2>Penjualan per menu</h2>
-          {period !== "day" ? <p className={styles.sub}>Setelah pengembalian dana.</p> : null}
+          <h2>Menu terlaris</h2>
+          <p className={styles.sub}>Diurutkan dari jumlah gelas terjual setelah pengembalian dana.</p>
           {loading ? (
             <p className={styles.menuNotice}>Memuat penjualan…</p>
           ) : recapError || (totalsUnavailable && !soldProducts.length) ? (
             <p className={styles.menuNotice}>Daftar penjualan belum bisa dimuat.</p>
-          ) : soldProducts.length ? (
-            <ul className={styles.menuList}>
-              {soldProducts.map((product) => (
+          ) : rankedMenu.length ? (
+            <ol className={styles.menuList}>
+              {rankedMenu.map((product) => (
                 <li className={styles.menuRow} key={product.product_name}>
-                  <strong>{product.product_name}</strong>
+                  <span className={styles.menuName}><strong>{product.product_name}</strong>
+                    {product.cups === rankedMenu[0].cups && <small>Terlaris</small>}
+                  </span>
                   <div><strong>{product.cups} gelas</strong><small>{money.format(product.revenue)}</small></div>
                 </li>
               ))}
-            </ul>
+            </ol>
           ) : (
-            <p className={styles.menuNotice}>Belum ada penjualan untuk periode ini.</p>
+            <p className={styles.menuNotice}>{summary.cups > 0 && !totalsUnavailable ? "Semua gelas yang terjual pada periode ini sudah direfund." : "Belum ada menu terjual untuk periode ini."}</p>
           )}
         </article>
         <details className={styles.reportDetails}>

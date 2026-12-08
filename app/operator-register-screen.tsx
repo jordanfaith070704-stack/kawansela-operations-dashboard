@@ -14,11 +14,9 @@ type CatalogRow = {
   id: string;
   name: string;
   selling_price: number;
-  active_version: number;
-  recipe_versions: Array<{ version: number }>;
 };
 
-type DrinkStockRow = { recipe_id: string; batch_count: number; ready_cups: number };
+type DrinkStockRow = { recipe_id: string; ready_cups: number };
 type PackagingRow = { quantity: number; inventory_items: { sku: string } | null };
 const packagingSkus = ["CUP-12OZ", "LID-12OZ"];
 type SalesRow = { cups: number; revenue: number };
@@ -44,7 +42,7 @@ const confirmedSaleErrors: Record<string, string> = {
   "this business date is already closed": "Kas sudah ditutup untuk hari ini.",
   "product is not available": "Menu ini sudah tidak tersedia.",
   "price changed": "Harga menu baru saja berubah. Periksa harga terbaru sebelum menyimpan.",
-  "required cup and lid inventory is not configured": "Stok gelas atau tutup belum disiapkan. Periksa pengaturan stok.",
+  "required cup and lid inventory is not configured": "Stok gelas atau tutup belum disiapkan. Periksa menu Stok.",
   "insufficient packaging": "Stok gelas atau tutup kurang. Cek bahan dan kemasan.",
   "insufficient fifo batch volume": "Stok minuman tidak cukup. Kurangi jumlah atau catat produksi.",
 };
@@ -74,9 +72,7 @@ export function OperatorRegisterScreen({
       const readMenu = async () => {
         try {
           const [catalog, stock, packaging] = await Promise.all([
-            db.from("recipes")
-              .select("id,name,selling_price,active_version,recipe_versions(version)")
-              .order("name")
+            db.rpc("get_operator_menu_catalog", { p_location_id: locationId })
               .abortSignal(reader.signal),
             db.rpc("get_operator_drink_stock", { p_location_id: locationId }).abortSignal(reader.signal),
             db.from("location_inventory")
@@ -97,18 +93,15 @@ export function OperatorRegisterScreen({
           const stockByProduct = new Map(
             ((stock.data ?? []) as DrinkStockRow[]).map((row) => [row.recipe_id, row]),
           );
-          const menu = products
-            .filter((item) => item.recipe_versions.some((version) => version.version === item.active_version))
-            .map((item) => {
-              const current = stockByProduct.get(item.id);
-              return {
-                id: item.id,
-                name: item.name,
-                price: Number(item.selling_price),
-                batchCount: current ? Number(current.batch_count) : null,
-                availableCups: current && !packaging.error ? Math.min(Number(current.ready_cups), availablePackaging) : null,
-              };
-            });
+          const menu = products.map((item) => {
+            const current = stockByProduct.get(item.id);
+            return {
+              id: item.id,
+              name: item.name,
+              price: Number(item.selling_price),
+              availableCups: current && !packaging.error ? Math.min(Number(current.ready_cups), availablePackaging) : null,
+            };
+          });
 
           setSnapshot((current) => ({
             ...current,
@@ -227,7 +220,7 @@ export function OperatorRegisterScreen({
       menu={snapshot.menu}
       today={snapshot.today}
       error={error}
-      stockNotice={snapshot.packagingEmpty && !snapshot.stockError ? "Cek stok gelas dan tutup di Pengaturan." : null}
+      stockNotice={snapshot.packagingEmpty && !snapshot.stockError ? "Cek gelas dan tutup di menu Stok." : null}
       onReload={() => void load(true)}
       onSubmit={recordSale}
       timeZone={timeZone}
