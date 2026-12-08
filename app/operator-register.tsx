@@ -254,7 +254,9 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
                 {item.availableCups === 0 || item.batchCount !== null ? (
                   <small>
                     {item.batchCount !== null ? `${number.format(item.batchCount)} batch` : "Habis"}
-                    {item.availableCups === 0 && item.batchCount ? " · Belum bisa dijual" : null}
+                    {item.availableCups !== null && item.availableCups > 0
+                      ? ` · ${number.format(item.availableCups)} gelas siap jual`
+                      : item.availableCups === 0 && item.batchCount ? " · Belum bisa dijual" : null}
                   </small>
                 ) : null}
               </button>

@@ -963,6 +963,14 @@ export function OperatorActions({
                       onChange={(event) => setAdjustmentValue(event.target.value)}
                     />
                   </label>
+                  {adjustmentItem ? (
+                    <p className={styles.help} aria-live="polite">
+                      Stok tercatat {formatQuantity(stockDisplayQuantity(adjustmentItem, adjustmentItem.systemQuantity))} {stockDisplayUnit(adjustmentItem)}.
+                      {adjustmentValue.trim() && Number.isFinite(Number(adjustmentValue)) && Number(adjustmentValue) >= 0
+                        ? ` Setelah simpan ${formatQuantity(Number(adjustmentValue))} ${stockDisplayUnit(adjustmentItem)}.`
+                        : ""}
+                    </p>
+                  ) : null}
                   {active === "adjust_batch" && adjustmentItem && adjustmentValue.trim() && Number(adjustmentValue) < adjustmentItem.systemQuantity ? (
                     <p className={styles.help}>Batch terbaru akan dikeluarkan dulu.</p>
                   ) : null}

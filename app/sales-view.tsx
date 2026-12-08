@@ -21,6 +21,8 @@ type ReceiptGroup = {
   rows: Sale[];
 };
 type Period = "day" | "week" | "month";
+const historyRowLimit = 100;
+const saleFields = "id,external_id,quantity,total,cogs,payment_method,occurred_at,recipes(name),locations(code)";
 type Rollup = {
   bucket: string;
   revenue: number;
@@ -114,6 +116,35 @@ function receiptIdentity(sale: Sale) {
     : { key: sale.id, reference: null };
 }
 
+async function completeHistoryRows(
+  db: ReturnType<typeof createClient>,
+  locationId: string | null,
+  salesRows: Sale[],
+) {
+  const rows = salesRows.slice(0, historyRowLimit);
+  const cutoff = salesRows[historyRowLimit]?.occurred_at;
+  if (!cutoff || rows.at(-1)?.occurred_at !== cutoff) return rows;
+
+  // Imported receipt lines share a timestamp. Read the full boundary group so
+  // a limit on line items cannot show a partial receipt with a smaller total.
+  const boundaryRows = rows.filter((row) => row.occurred_at === cutoff);
+  const receipts = new Set(boundaryRows.map((row) => receiptIdentity(row).key));
+  const complete: Sale[] = [];
+  const pageSize = 200;
+  for (let offset = 0; ; offset += pageSize) {
+    let query = db.from("sales").select(saleFields).eq("occurred_at", cutoff)
+      .order("external_id", { ascending: false }).order("id")
+      .range(offset, offset + pageSize - 1);
+    if (locationId) query = query.eq("location_id", locationId);
+    const { data, error } = await query;
+    if (error) return rows.filter((row) => row.occurred_at !== cutoff);
+    const page = (data ?? []) as unknown as Sale[];
+    complete.push(...page.filter((row) => receipts.has(receiptIdentity(row).key)));
+    if (page.length < pageSize) break;
+  }
+  return [...rows.filter((row) => row.occurred_at !== cutoff), ...complete];
+}
+
 function paymentLabel(method: string) {
   if (method === "cash") return "Tunai";
   if (method === "qris_static" || method === "qris_provider") return "QRIS";
@@ -173,11 +204,12 @@ export function SalesView({
       setDisplayTimeZone(reportTimeZone);
       const start = periodStart(period, reportTimeZone);
       let query = db.from("sales")
-        .select("id,external_id,quantity,total,cogs,payment_method,occurred_at,recipes(name),locations(code)")
+        .select(saleFields)
         .gte("occurred_at", start.toISOString())
         .order("occurred_at", { ascending: false })
         .order("external_id", { ascending: false })
-        .limit(101);
+        .order("id")
+        .limit(historyRowLimit + 1);
       if (locationId) query = query.eq("location_id", locationId);
       const [salesResult, rollupResult, productResult, cartPerformanceResult] = await Promise.all([
         query,
@@ -194,8 +226,10 @@ export function SalesView({
       if (requestId !== requestIdRef.current) return;
       if (!salesResult.error) {
         const salesRows = (salesResult.data ?? []) as unknown as Sale[];
-        setHistoryLimited(salesRows.length > 100);
-        setRows(salesRows.slice(0, 100));
+        const history = await completeHistoryRows(db, locationId, salesRows);
+        if (requestId !== requestIdRef.current) return;
+        setHistoryLimited(salesRows.length > historyRowLimit);
+        setRows(history);
       }
       if (!rollupResult.error) {
         setTotalsUnavailable(false);
@@ -349,7 +383,7 @@ export function SalesView({
     : "#ecece8";
   const historyPanel = showTransactions ? <article className={styles.panel}>
         <h2>{master ? "Riwayat seluruh lokasi" : "Struk & item terbaru"} · {periodLabel}</h2>
-        <p className={styles.historyNote}>{historyLimited ? "Menampilkan 100 baris penjualan terbaru." : `Menampilkan ${rows.length} baris penjualan.`}</p>
+        <p className={styles.historyNote}>{historyLimited ? "Menampilkan transaksi terbaru dalam periode ini." : `Menampilkan ${rows.length} baris penjualan.`}</p>
         <label className={styles.searchField}>Cari di daftar ini
           <input type="search" value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} placeholder="Nomor struk atau nama minuman" />
         </label>
