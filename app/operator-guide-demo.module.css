@@ -45,20 +45,12 @@
   box-shadow: 0 3px 0 #ac947733;
 }
 .panelTop {
-  justify-content: space-between;
-  gap: 7px;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid #e4dbca;
-  font-size: .75rem;
+  font-size: .875rem;
   font-weight: 700;
-  color: #47564b;
+  color: #23422e;
 }
-.wordmark {
-  font: 900 1.1rem/1.1 "Trebuchet MS", Arial, sans-serif;
-  color: #17251c;
-  letter-spacing: -.065em;
-}
-.wordmark b { color: #e55620; }
 
 .miniScreen {
   display: grid;

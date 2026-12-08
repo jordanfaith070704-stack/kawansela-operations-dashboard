@@ -580,7 +580,7 @@ export function OperatorOperations({
               onCommitted={refresh}
             />
             <article className={styles.panel}>
-              <h3>Stok saat ini</h3>
+              <h3>Stok dapur saat ini</h3>
               {inventory.length ? (
                 [...inventory]
                   .sort((first, second) => (first.inventory_items?.name ?? "").localeCompare(second.inventory_items?.name ?? "", "id-ID"))

@@ -168,7 +168,7 @@ type Feedback = {
 type ActionKind = "receive" | "production" | "waste" | "discard" | "adjust_batch" | "adjust_ingredient" | "count" | "close";
 
 const actionDetails: Record<ActionKind, { title: string; detail: string; summary: string }> = {
-  receive: { title: "Terima stok", detail: "Isi jumlah yang baru datang. Misalnya, jika masih ada 5 cup dan datang 10 cup lagi, isi 10.", summary: "Bahan atau kemasan baru" },
+  receive: { title: "Terima stok", detail: "Isi jumlah bahan atau kemasan yang baru masuk ke dapur. Kalau datang 10 cup, isi 10.", summary: "Bahan atau kemasan masuk dapur" },
   production: { title: "Catat produksi", detail: "Catat jumlah batch yang baru selesai diracik. Saat disimpan, stok bahan berkurang sesuai resep.", summary: "" },
   discard: { title: "Keluarkan batch", detail: "Semua sisa dari batch yang dipilih akan dicatat sebagai terbuang.", summary: "" },
   adjust_batch: { title: "Ubah stok batch", detail: "Masukkan jumlah batch yang tersedia sekarang.", summary: "" },
@@ -1004,7 +1004,7 @@ export function OperatorActions({
                 <span aria-hidden="true">←</span> Kembali
               </button>
               <div>
-                {compactAction ? null : <span className={styles.eyebrow}>OPERASIONAL GEROBAK</span>}
+                {compactAction ? null : <span className={styles.eyebrow}>{active === "receive" ? "STOK DAPUR" : "OPERASIONAL GEROBAK"}</span>}
                 <h3 id={`${dialogId}-title`} ref={dialogTitleRef} tabIndex={-1}>{actionDetails[active].title}</h3>
               </div>
             </div>

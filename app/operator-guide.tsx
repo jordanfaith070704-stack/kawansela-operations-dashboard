@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { OperatorGuideDemo } from "./operator-guide-demo";
 import styles from "./operator-guide.module.css";
 
-const steps = ["Siapkan stok gerobak", "Catat penjualan", "Cek laporan dan tutup hari"];
+const steps = ["Siapkan stok dapur", "Catat penjualan", "Cek laporan dan tutup hari"];
 type StockAction = "receive" | "production";
 
 type OperatorGuideProps = {
@@ -82,7 +82,7 @@ export function OperatorGuide({ operatorId, pending, initialStockAction = "recei
       <OperatorGuideDemo key={scene} scene={scene} />
       {first ? (
         <p className={styles.note}>{stockAction === "receive" ? (
-          <>Isi jumlah yang baru datang. Kalau menerima <strong>1 L espresso concentrate</strong>, cukup isi <strong>1</strong>.</>
+          <>Catat jumlah yang baru masuk ke dapur. Kalau menerima <strong>1 L espresso concentrate</strong>, cukup isi <strong>1</strong>.</>
         ) : (
           <>Satu batch Americano menghasilkan <strong>8 gelas</strong>. Untuk menjual semuanya, siapkan 8 cup dan 8 tutup.</>
         )}</p>
@@ -96,7 +96,7 @@ export function OperatorGuide({ operatorId, pending, initialStockAction = "recei
       <div className={styles.actions}>
         {first && <button type="button" className={styles.formAction} disabled={saving} onClick={() => onOpenStockAction(stockAction)}
           aria-label={stockAction === "receive" ? "Terima barang" : "Catat produksi"} aria-describedby={formLabelId}>
-          <small id={formLabelId}>Formulir gerobak</small>
+          <small id={formLabelId}>Formulir stok</small>
           <span>{stockAction === "receive" ? "Terima barang" : "Catat produksi"} <span aria-hidden="true">→</span></span>
         </button>}
         {index > 0 && <button type="button" className={styles.back} disabled={saving} onClick={() => changeStep(index - 1)}>Kembali</button>}

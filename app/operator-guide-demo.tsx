@@ -10,9 +10,9 @@ const scenes = {
   receive: {
     title: "Terima stok",
     captions: [
-      "Ada 5 cup di gerobak. Kiriman baru berisi 10 cup.",
+      "Stok dapur awalnya 0 cup. Kiriman pertama berisi 10 cup.",
       "Isi 10 di Jumlah diterima, lalu pilih Simpan stok masuk.",
-      "Stok cup bertambah dari 5 menjadi 15.",
+      "Setelah disimpan, stok dapur pada contoh ini menjadi 10 cup.",
     ],
   },
   produce: {
@@ -95,13 +95,13 @@ function Screen({ scene, frame }: { scene: GuideDemoScene; frame: number }) {
   switch (scene) {
     case "receive":
       if (frame === 2) return <Outcome title="Stok masuk tersimpan">
-        <div className={styles.total}><StockNumber values={[5, 10, 15]} /> cup</div>
-        <small>5 cup awal + 10 cup diterima</small>
+        <div className={styles.total}><StockNumber values={[0, 10]} /> cup</div>
+        <small>Stok dapur setelah disimpan</small>
       </Outcome>;
       return <>
-        <Item detail="Stok awal · 5 cup" tapped={frame === 0} />
-        {frame === 0 ? <div className={styles.delivery}>Kiriman datang <strong>+10 cup</strong></div>
-          : <><Field label="Jumlah diterima" value="10 pcs" /><Action>Simpan stok masuk</Action></>}
+        <Item detail={frame === 0 ? "Stok sebelum kiriman · 0 cup" : "Barang yang diterima"} tapped={frame === 0} />
+        {frame === 0 ? <div className={styles.delivery}>Isi kiriman <strong>10 cup</strong></div>
+          : <><Field label="Jumlah diterima" value="10" /><Action>Simpan stok masuk</Action></>}
       </>;
     case "produce":
       if (frame === 2) return <Outcome title="Produksi tersimpan">
@@ -189,12 +189,12 @@ export function OperatorGuideDemo({ scene }: { scene: GuideDemoScene }) {
   const controlIcon = end ? "replay" : manual ? "arrow" : running ? "pause" : "play";
   return <figure ref={figure} aria-label="Contoh animasi" className={styles.demo} data-scene={scene} data-frame={frame + 1} data-paused={!playing}>
     <div className={styles.bar}>
-      <span className={styles.previewLabel}><i />Contoh animasi</span>
+      <span className={styles.previewLabel}><i />Simulasi · Data contoh</span>
       <span className={styles.frameCount} aria-label={`Adegan ${frame + 1} dari 3`}>{frame + 1} / 3</span>
     </div>
     <div className={styles.stage} aria-hidden="true">
       <div className={styles.panel}>
-        <div className={styles.panelTop}><span className={styles.wordmark}>kawansela<b>.</b></span><span>{scenes[scene].title}</span></div>
+        <div className={styles.panelTop}>{scenes[scene].title}</div>
         <div key={frame} className={styles.miniScreen}><Screen scene={scene} frame={frame} /></div>
       </div>
     </div>
