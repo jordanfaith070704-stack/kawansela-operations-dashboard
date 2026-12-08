@@ -7,6 +7,7 @@ import type { MasterCartSection } from "./location-detail";
 import { LocationWizard } from "./location-wizard";
 import { OperatorMenuPrices } from "./operator-menu-prices";
 import { OperatorHome } from "./operator-home";
+import { OperatorGuide } from "./operator-guide";
 import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator-register-navigation";
 import { OperatorRegisterScreen } from "./operator-register-screen";
 import { MasterOverview } from "./master-overview";
@@ -20,6 +21,7 @@ import styles from "./shell-v10.module.css";
 type Props = {
   master: boolean;
   operatorId?: string;
+  operatorGuidePending?: boolean | null;
   locationTimeZone?: string;
   locationId: string | null;
   locationName: string;
@@ -68,13 +70,18 @@ const masterMobileLabels = {
 export function DashboardShell({
   master: isMaster,
   operatorId,
+  operatorGuidePending = false,
   locationTimeZone,
   locationId,
   locationName,
   locationMeta,
 }: Props) {
   const router = useRouter();
-  const [route, setRoute] = useState<DashboardRoute>({ view: isMaster ? masterNav[0] : "Kasir" });
+  const [guidePending, setGuidePending] = useState(operatorGuidePending);
+  const [route, setRoute] = useState<DashboardRoute>(() => {
+    if (isMaster) return { view: masterNav[0] };
+    return { view: operatorGuidePending && operatorId && locationId ? "Panduan operator" : "Kasir" };
+  });
   const { view: active, parent, recipeId, stockSection = "drinks" } = route;
   const [editingPrice, setEditingPrice] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -110,9 +117,19 @@ export function DashboardShell({
 
   useEffect(() => {
     document.title = `${pageTitle} · Kawansela Operations`;
+    if (previousRoute.current.view === "Panduan operator" && previousRoute.current !== route) scrollToTop();
     if (previousRoute.current !== route) headingRef.current?.focus({ preventScroll: true });
     previousRoute.current = route;
   }, [route, pageTitle]);
+
+  function leaveGuide(destination: "return" | "stock") {
+    setGuidePending(false);
+    setRoute(current => {
+      if (current !== route) return current;
+      if (destination === "stock") return { view: "Stok", stockSection: "supplies", parent: { view: "Stok" } };
+      return current.parent ?? { view: "Kasir" };
+    });
+  }
 
   function openAccountsForCart(id: string) {
     setRoute(previous => ({
@@ -212,6 +229,8 @@ export function DashboardShell({
           </section>
         ) : !isMaster && active === "Kasir" ? null : !isMaster && active === "Pengaturan" ? (
           <OperatorRegisterSettings onNavigate={openChild} onSignOut={signOut} />
+        ) : !isMaster && active === "Panduan operator" && operatorId ? (
+          <OperatorGuide operatorId={operatorId} pending={guidePending !== false} onLeave={leaveGuide} />
         ) : !isMaster && active === "Harga jual" && locationId ? (
           <OperatorMenuPrices locationId={locationId} onEditingChange={setEditingPrice} />
         ) : !isMaster && active === "Hari Ini" && locationId ? (

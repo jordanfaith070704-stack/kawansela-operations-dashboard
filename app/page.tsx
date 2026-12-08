@@ -7,16 +7,13 @@ import { ForcePasswordChange } from "./force-password-change";
 
 export default async function Dashboard() {
   const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
-  if (!claims?.claims?.sub) redirect("/login");
-  const userMetadata = claims.claims.user_metadata as
-    | { must_change_password?: boolean }
-    | undefined;
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
 
   const { data: membership } = await supabase
     .from("memberships")
     .select("role, access_suspended, locations(id, name, city, code, is_active, timezone)")
-    .eq("user_id", claims.claims.sub)
+    .eq("user_id", user.id)
     .maybeSingle();
 
   if (!membership)
@@ -34,7 +31,7 @@ export default async function Dashboard() {
 
   const master = membership.role === "master";
   if (!master && membership.access_suspended) return <OperatorAccessBlocked />;
-  if (userMetadata?.must_change_password) return <ForcePasswordChange />;
+  if (user.user_metadata.must_change_password) return <ForcePasswordChange />;
   const location = Array.isArray(membership.locations)
     ? membership.locations[0]
     : membership.locations;
@@ -49,11 +46,16 @@ export default async function Dashboard() {
         </div>
       </main>
     );
+  const guide = !master && location ? await supabase.from("operator_guide_status")
+    .select("pending").eq("user_id", user.id)
+    .abortSignal(AbortSignal.timeout(3_000)).maybeSingle() : null;
   const dashboard = (
-    <StockActorProvider actorId={claims.claims.sub}>
+    <StockActorProvider actorId={user.id}>
       <DashboardShell
+        key={user.id}
         master={master}
-        operatorId={master ? undefined : claims.claims.sub}
+        operatorGuidePending={guide?.error ? null : guide?.data?.pending === true}
+        operatorId={master ? undefined : user.id}
         locationTimeZone={master ? undefined : location?.timezone}
         locationId={master ? null : (location?.id ?? null)}
         locationName={
@@ -67,5 +69,5 @@ export default async function Dashboard() {
       />
     </StockActorProvider>
   );
-  return master ? dashboard : <OperatorAccessGuard userId={claims.claims.sub}>{dashboard}</OperatorAccessGuard>;
+  return master ? dashboard : <OperatorAccessGuard userId={user.id}>{dashboard}</OperatorAccessGuard>;
 }

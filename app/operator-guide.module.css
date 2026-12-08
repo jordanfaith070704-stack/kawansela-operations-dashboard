@@ -1,0 +1,118 @@
+.guide {
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: clamp(16px, 4vw, 28px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+
+.top,
+.actions,
+.drinkExample {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.top {
+  min-height: 44px;
+  color: var(--green);
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.track {
+  display: flex;
+  gap: 5px;
+  margin: 2px 0 24px;
+}
+
+.track span {
+  flex: 1;
+  height: 5px;
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.track span[data-active="true"] { background: var(--brand); }
+
+.guide h2 {
+  margin: 0 0 14px;
+  color: var(--green);
+  font: 600 clamp(1.65rem, 5vw, 2rem)/1.12 Georgia, serif;
+  letter-spacing: -.025em;
+}
+
+.guide h2:focus { outline: none; }
+.guide h2:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+
+.instructions {
+  display: grid;
+  gap: 10px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.instructions p { margin: 0; }
+
+.example {
+  margin: 18px 0;
+  padding: 13px 15px;
+  border-left: 4px solid var(--brand);
+  border-radius: 8px;
+  background: #f7eee0;
+}
+
+.example span,
+.example strong,
+.example small { display: block; }
+
+.example span,
+.example small,
+.reconcile { font-size: .875rem; line-height: 1.45; }
+
+.example span { color: var(--muted); }
+.example strong { margin: 2px 0; color: var(--green); font-size: 1.125rem; }
+.drinkPhoto { flex-shrink: 0; object-fit: cover; border-radius: 10px; }
+
+.reconcile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin: 6px 0 0;
+}
+
+.reconcile dt { color: var(--green); font-weight: 700; }
+.reconcile dd { margin: 0; }
+.actions { flex-wrap: wrap; justify-content: flex-end; }
+.actions .back { margin-inline-end: auto; }
+
+.guide button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-size: .9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.skip,
+.back { background: transparent; color: var(--green); }
+.skip { text-decoration: underline; text-underline-offset: 3px; }
+.guide .secondary { background: var(--paper); border-color: var(--line); color: var(--ink); }
+.guide .primary { background: var(--brand); border-color: var(--ink); color: var(--ink); }
+.guide button:disabled { opacity: .6; cursor: default; }
+.error, .status { font-size: .875rem; line-height: 1.5; margin: 0 0 14px; }
+.error { color: #972f17; }
+.status { color: var(--muted); }
+
+@media (max-width: 360px) {
+  .guide button { padding-inline: 8px; }
+  .actions { column-gap: 4px; }
+}
