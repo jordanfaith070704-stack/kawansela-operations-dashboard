@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./operator-register.module.css";
 
 export type RegisterMenuItem = {
@@ -9,6 +9,7 @@ export type RegisterMenuItem = {
   name: string;
   price: number;
   availableCups: number | null;
+  drinkCups?: number | null;
 };
 
 export type RegisterToday = { cups: number; revenue: number };
@@ -22,6 +23,18 @@ export type RegisterSale = {
   expectedUnitPrice: number;
 };
 
+export type RegisterOrderItem = {
+  productId: string;
+  quantity: number;
+  expectedUnitPrice: number;
+};
+
+export type RegisterOrder = {
+  requestId: string;
+  items: RegisterOrderItem[];
+  paymentMethod: RegisterPayment;
+};
+
 export type RegisterResult =
   | { ok: true; total: number }
   | { ok: false; message: string; retryable?: boolean };
@@ -31,10 +44,13 @@ type Props = {
   today?: RegisterToday | null;
   error?: string | null;
   stockNotice?: string | null;
+  availablePackaging?: number | null;
   onReload?: () => void;
+  onOpenPackaging?: () => void;
   pendingStorageKey?: string;
   timeZone?: string;
   onSubmit: (sale: RegisterSale) => Promise<RegisterResult>;
+  onSubmitOrder: (order: RegisterOrder) => Promise<RegisterResult>;
 };
 
 type SaleFeedback = {
@@ -42,14 +58,22 @@ type SaleFeedback = {
   text: string;
 };
 
-type SaleAttempt = { sale: RegisterSale; productName: string };
+type CartLine = RegisterOrderItem & { name: string };
+type OrderAttempt = {
+  kind: "order";
+  requestId: string;
+  items: CartLine[];
+  paymentMethod: RegisterPayment;
+};
+type LegacyAttempt = { kind: "legacy"; sale: RegisterSale; productName: string };
+type PendingAttempt = OrderAttempt | LegacyAttempt;
 
 const payments = { cash: "Tunai", qris_static: "QRIS" } as const;
-const paymentOptions = Object.entries(payments) as Array<[RegisterPayment, string]>;
 const currency = new Intl.NumberFormat("id-ID", {
   style: "currency",
   currency: "IDR",
-  maximumFractionDigits: 0,
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
 });
 const number = new Intl.NumberFormat("id-ID");
 const zoneLabels: Record<string, string> = {
@@ -70,46 +94,89 @@ function createBusinessClock(timeZone: string) {
 }
 
 const defaultBusinessClock = createBusinessClock("Asia/Jakarta");
-const maxQuantity = 50;
+const maxLineQuantity = 50;
+const maxProducts = 50;
 const unknownSaleOutcome = "Penyimpanan belum terkonfirmasi. Coba simpan lagi.";
 
-function readPendingAttempt(key: string): SaleAttempt | null {
+function isPayment(value: unknown): value is RegisterPayment {
+  return value === "cash" || value === "qris_static";
+}
+
+function isSaleLine(value: RegisterOrderItem | null | undefined): value is RegisterOrderItem {
+  return Boolean(
+    value && typeof value.productId === "string" && value.productId &&
+    Number.isInteger(value.quantity) && value.quantity >= 1 && value.quantity <= maxLineQuantity &&
+    Number.isFinite(value.expectedUnitPrice) && value.expectedUnitPrice >= 0,
+  );
+}
+
+function readPendingAttempt(key: string): PendingAttempt | null {
   try {
-    const value = window.sessionStorage.getItem(key);
-    const attempt = value ? JSON.parse(value) as SaleAttempt : null;
-    const sale = attempt?.sale;
+    const raw = window.sessionStorage.getItem(key);
+    const value = raw ? JSON.parse(raw) : null;
+    if (!value || typeof value !== "object") return null;
+    if (value.kind === "order") {
+      const order = value as OrderAttempt;
+      if (
+        typeof order.requestId !== "string" || !isPayment(order.paymentMethod) ||
+        !Array.isArray(order.items) || !order.items.length || order.items.length > maxProducts ||
+        !order.items.every((item) => typeof item?.name === "string" && isSaleLine(item)) ||
+        new Set(order.items.map((item) => item.productId)).size !== order.items.length
+      ) return null;
+      return order;
+    }
+
+    const legacy = value as LegacyAttempt;
     if (
-      typeof attempt?.productName !== "string" ||
-      typeof sale?.productId !== "string" ||
-      typeof sale.requestId !== "string" ||
-      !Number.isInteger(sale.quantity) || sale.quantity < 1 || sale.quantity > maxQuantity ||
-      !Number.isFinite(sale.expectedUnitPrice) || sale.expectedUnitPrice < 0 ||
-      (sale.paymentMethod !== "cash" && sale.paymentMethod !== "qris_static")
+      typeof legacy.productName !== "string" || !isSaleLine(legacy.sale) ||
+      typeof legacy.sale.requestId !== "string" || !isPayment(legacy.sale.paymentMethod)
     ) return null;
-    return attempt;
+    return { kind: "legacy", sale: legacy.sale, productName: legacy.productName };
   } catch {
     return null;
   }
 }
 
-function savePendingAttempt(key: string | undefined, attempt: SaleAttempt | null) {
+function savePendingAttempt(key: string | undefined, attempt: PendingAttempt | null) {
   if (!key) return;
   try {
     if (attempt) window.sessionStorage.setItem(key, JSON.stringify(attempt));
     else window.sessionStorage.removeItem(key);
   } catch {
-    // Retry remains available in memory when browser storage is restricted.
+    // The attempt can still be retried while this view is mounted.
   }
 }
 
-export function OperatorRegister({ menu, today, error, stockNotice, onReload, pendingStorageKey, timeZone, onSubmit }: Props) {
+function attemptLines(attempt: PendingAttempt): CartLine[] {
+  if (attempt.kind === "order") return attempt.items;
+  const { productId, quantity, expectedUnitPrice } = attempt.sale;
+  return [{ productId, quantity, expectedUnitPrice, name: attempt.productName }];
+}
+
+function totalCups(lines: CartLine[]) {
+  return lines.reduce((sum, line) => sum + line.quantity, 0);
+}
+
+function totalPrice(lines: CartLine[]) {
+  return lines.reduce((sum, line) => sum + Math.round(line.expectedUnitPrice * 100) * line.quantity, 0) / 100;
+}
+
+function productLimit(item: RegisterMenuItem | undefined) {
+  return Math.min(maxLineQuantity, item?.availableCups ?? 0);
+}
+
+export function OperatorRegister({
+  menu, today, error, stockNotice, availablePackaging, onReload, onOpenPackaging,
+  pendingStorageKey, timeZone, onSubmit, onSubmitOrder,
+}: Props) {
   const [now, setNow] = useState(() => new Date());
-  const [selectedId, setSelectedId] = useState("");
-  const [quantity, setQuantity] = useState(1);
-  const [payment, setPayment] = useState<RegisterPayment | null>(null);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const [feedback, setFeedback] = useState<SaleFeedback | null>(null);
   const [pending, setPending] = useState(false);
-  const [retry, setRetry] = useState<SaleAttempt | null>(null);
+  const [retry, setRetry] = useState<PendingAttempt | null>(null);
+  const cartRef = useRef<CartLine[]>([]);
+  const retryRef = useRef<PendingAttempt | null>(null);
   const sending = useRef(false);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const clock = useMemo(() => {
@@ -130,9 +197,10 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
     if (!pendingStorageKey) return;
     const attempt = readPendingAttempt(pendingStorageKey);
     if (attempt) {
-      setSelectedId(attempt.sale.productId);
-      setQuantity(attempt.sale.quantity);
-      setPayment(attempt.sale.paymentMethod);
+      const items = attemptLines(attempt);
+      cartRef.current = items;
+      retryRef.current = attempt;
+      setCart(items);
       setRetry(attempt);
       setFeedback({ kind: "error", text: unknownSaleOutcome });
     }
@@ -142,47 +210,75 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
     feedbackRef.current?.scrollIntoView({ block: "nearest" });
   }, [feedback]);
 
-  const selected = menu?.find((item) => item.id === selectedId);
-  const available = Math.min(maxQuantity, selected?.availableCups ?? 0);
-  const canSubmit = Boolean(selected && payment && quantity <= available);
-  const orderName = retry?.productName ?? selected?.name;
-  const orderTotal = retry
-    ? retry.sale.expectedUnitPrice * retry.sale.quantity
-    : (selected?.price ?? 0) * quantity;
+  const catalog = useMemo(() => new Map(menu?.map((item) => [item.id, item])), [menu]);
+  const packagingLimit = availablePackaging === undefined ? maxProducts * maxLineQuantity : availablePackaging ?? 0;
+  const count = totalCups(cart);
+  const price = totalPrice(cart);
   const locked = pending || retry !== null;
+  const packagingShort = count > packagingLimit;
+  const stockShort = cart.some((line) => line.quantity > productLimit(catalog.get(line.productId)));
+  const priceChanged = cart.some((line) => {
+    const current = catalog.get(line.productId);
+    return current && current.price !== line.expectedUnitPrice;
+  });
+  const canPay = count > 0 && !packagingShort && !stockShort && !priceChanged;
+  const preview = cart.map((line) => `${number.format(line.quantity)} ${line.name}`).join(" · ");
 
-  function chooseProduct(item: RegisterMenuItem) {
-    if (item.id !== selectedId) {
-      setSelectedId(item.id);
-      setQuantity(1);
+  function updateCart(lines: CartLine[]) {
+    cartRef.current = lines;
+    setCart(lines);
+    setFeedback(null);
+    if (!lines.length) setExpanded(false);
+  }
+
+  function canAddItem(item: RegisterMenuItem | undefined, lines: CartLine[]) {
+    if (!item || totalCups(lines) >= packagingLimit) return false;
+    const current = lines.find((line) => line.productId === item.id);
+    return (current || lines.length < maxProducts) && (current?.quantity ?? 0) < productLimit(item);
+  }
+
+  function changeQuantity(productId: string, change: 1 | -1) {
+    if (sending.current || retryRef.current) return;
+    const lines = cartRef.current;
+    const item = catalog.get(productId);
+    const current = lines.find((line) => line.productId === productId);
+    if (change > 0 && !canAddItem(item, lines)) return;
+    if (current) {
+      updateCart(lines
+        .map((line) => line.productId === productId ? { ...line, quantity: line.quantity + change } : line)
+        .filter((line) => line.quantity > 0));
+    } else if (item && change > 0) {
+      updateCart([...lines, { productId, name: item.name, expectedUnitPrice: item.price, quantity: 1 }]);
     }
-    setFeedback(null);
   }
 
-  function clearOrder() {
-    setSelectedId("");
-    setQuantity(1);
-    setPayment(null);
-    setFeedback(null);
+  function removeLine(productId: string) {
+    if (sending.current || retryRef.current) return;
+    updateCart(cartRef.current.filter((line) => line.productId !== productId));
   }
 
-  async function saveSale(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function acceptCurrentPrices() {
+    if (sending.current || retryRef.current) return;
+    updateCart(cartRef.current.map((line) => ({
+      ...line, expectedUnitPrice: catalog.get(line.productId)?.price ?? line.expectedUnitPrice,
+    })));
+  }
+
+  async function savePayment(payment?: RegisterPayment) {
     if (sending.current) return;
 
-    let attempt = retry;
+    let attempt = retryRef.current;
+    if (attempt && payment) return;
     if (!attempt) {
-      if (!selected || !payment || !canSubmit) return;
-      attempt = {
-        productName: selected.name,
-        sale: {
-          productId: selected.id,
-          quantity,
-          paymentMethod: payment,
-          expectedUnitPrice: selected.price,
-          requestId: crypto.randomUUID(),
-        },
-      };
+      const items = cartRef.current;
+      if (
+        !payment || !items.length || totalCups(items) > packagingLimit ||
+        items.some((line) => {
+          const item = catalog.get(line.productId);
+          return line.quantity > productLimit(item) || item?.price !== line.expectedUnitPrice;
+        })
+      ) return;
+      attempt = { kind: "order", requestId: crypto.randomUUID(), items, paymentMethod: payment };
     }
 
     sending.current = true;
@@ -190,22 +286,31 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
     setPending(true);
     setFeedback(null);
     try {
-      const result = await onSubmit(attempt.sale);
+      const result = attempt.kind === "legacy" ? await onSubmit(attempt.sale) : await onSubmitOrder({
+        requestId: attempt.requestId,
+        paymentMethod: attempt.paymentMethod,
+        items: attempt.items.map(({ productId, quantity, expectedUnitPrice }) => ({ productId, quantity, expectedUnitPrice })),
+      });
       if (!result.ok) {
         if (!result.retryable) savePendingAttempt(pendingStorageKey, null);
-        setRetry(result.retryable ? attempt : null);
+        retryRef.current = result.retryable ? attempt : null;
+        setRetry(retryRef.current);
         setFeedback({ kind: "error", text: result.message });
         return;
       }
 
+      const saved = attemptLines(attempt);
+      const method = attempt.kind === "legacy" ? attempt.sale.paymentMethod : attempt.paymentMethod;
+      const sold = saved.length === 1
+        ? `${number.format(saved[0].quantity)} ${saved[0].name}`
+        : `${number.format(totalCups(saved))} gelas`;
       savePendingAttempt(pendingStorageKey, null);
+      retryRef.current = null;
       setRetry(null);
-      clearOrder();
-      setFeedback({
-        kind: "success",
-        text: `Tersimpan. ${attempt.sale.quantity} ${attempt.productName} · ${payments[attempt.sale.paymentMethod]} · ${currency.format(result.total)}`,
-      });
+      updateCart([]);
+      setFeedback({ kind: "success", text: `Tersimpan. ${sold} · ${payments[method]} · ${currency.format(result.total)}` });
     } catch {
+      retryRef.current = attempt;
       setRetry(attempt);
       setFeedback({ kind: "error", text: unknownSaleOutcome });
     } finally {
@@ -236,20 +341,27 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
         </div>
       ) : null}
 
-      {stockNotice ? <p className={styles.notice} role="status">{stockNotice}</p> : null}
+      {stockNotice ? (
+        <div className={`${styles.notice} ${styles.stockNotice}`}>
+          <p role="status">{stockNotice}</p>
+          {onOpenPackaging ? <button type="button" onClick={onOpenPackaging}>Cek kemasan</button> : null}
+        </div>
+      ) : null}
 
       {menu?.length ? (
         <ul className={styles.menu} aria-label="Menu minuman">
           {menu.map((item) => {
             const isAmericano = item.name.normalize("NFKC").trim().toLocaleLowerCase("id-ID") === "americano";
+            const portions = item.drinkCups === undefined ? item.availableCups : item.drinkCups;
+            const ordered = cart.find((line) => line.productId === item.id)?.quantity ?? 0;
             return (
               <li key={item.id}>
                 <button
                   type="button"
-                  aria-pressed={selectedId === item.id}
+                  data-in-cart={ordered > 0}
                   className={styles.menuItem}
-                  disabled={locked || !item.availableCups}
-                  onClick={() => chooseProduct(item)}
+                  disabled={locked || !canAddItem(item, cart)}
+                  onClick={() => changeQuantity(item.id, 1)}
                 >
                   <span className={styles.menuInfo}>
                     <strong>{item.name}</strong>
@@ -258,10 +370,15 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
                   {isAmericano ? (
                     <Image src="/menu/americano.webp" alt="" width={56} height={56} className={styles.menuPhoto} />
                   ) : null}
-                  <span className={styles.menuStock} data-available={Boolean(item.availableCups)}>
-                    {item.availableCups === null ? "Stok belum dimuat" : (
-                      <><strong>{number.format(item.availableCups)}</strong> gelas siap jual</>
-                    )}
+                  <span className={styles.menuStock} data-available={Boolean(portions)}>
+                    <span>{portions === null ? "Stok belum dimuat" : (
+                      <><strong>{number.format(portions)}</strong> porsi tersedia</>
+                    )}</span>
+                    {ordered > 0 ? (
+                      <span className={styles.menuOrdered} aria-label={`${number.format(ordered)} di pesanan`}>
+                        {number.format(ordered)}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               </li>
@@ -272,50 +389,81 @@ export function OperatorRegister({ menu, today, error, stockNotice, onReload, pe
         <p className={styles.notice} role="status">{menu ? "Belum ada menu untuk dijual." : "Memuat menu…"}</p>
       ) : null}
 
-      {orderName ? (
-        <form className={styles.order} onSubmit={saveSale} aria-label="Catat penjualan" aria-busy={pending}>
-          <div className={styles.orderHead}>
-            <strong>{orderName}</strong>
-            {locked ? null : <button type="button" className={styles.cancel} onClick={clearOrder}>Batal</button>}
-          </div>
+      {cart.length ? (
+        <section className={styles.order} aria-label="Pesanan" aria-busy={pending}>
+          <button
+            type="button"
+            className={styles.orderHead}
+            aria-expanded={expanded}
+            aria-controls="operator-order-lines"
+            onClick={() => setExpanded((open) => !open)}
+          >
+            <span className={styles.orderCount}>
+              <strong>{number.format(count)} gelas</strong>
+              <small>{preview}</small>
+            </span>
+            <span className={styles.orderAmount}>
+              <strong className={styles.orderTotal}>{currency.format(price)}</strong>
+              <small>{expanded ? "Tutup rincian" : "Rincian"} <span className={styles.orderChevron} aria-hidden="true" /></small>
+            </span>
+          </button>
 
-          <div className={styles.orderControls}>
-            <fieldset className={styles.control} disabled={locked}>
-              <legend>Jumlah gelas</legend>
-              <div className={styles.quantity}>
-                <button type="button" aria-label="Kurangi jumlah" disabled={quantity <= 1} onClick={() => setQuantity((value) => value - 1)}>−</button>
-                <output aria-live="polite">{quantity}</output>
-                <button type="button" aria-label="Tambah jumlah" disabled={quantity >= available} onClick={() => setQuantity((value) => value + 1)}>+</button>
-              </div>
-            </fieldset>
-
-            <fieldset className={styles.control} disabled={locked}>
-              <legend>Pembayaran</legend>
-              <div className={styles.payments}>
-                {paymentOptions.map(([method, label]) => (
-                  <label key={method} className={styles.payment}>
-                    <input type="radio" name="payment" checked={payment === method} onChange={() => setPayment(method)} />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </div>
+          <ul className={styles.orderLines} id="operator-order-lines" hidden={!expanded}>
+            {cart.map((line) => (
+              <li className={styles.orderLine} key={line.productId}>
+                <span className={styles.lineDescription}>
+                  <strong>{line.name}</strong>
+                  <small>{currency.format(line.expectedUnitPrice)}</small>
+                  {line.quantity > 1 && !locked ? (
+                    <button type="button" className={styles.removeLine} aria-label={`Hapus ${line.name}`}
+                      onClick={() => removeLine(line.productId)}>Hapus</button>
+                  ) : null}
+                </span>
+                <span className={styles.quantity}>
+                  <button type="button" aria-label={line.quantity === 1 ? `Hapus ${line.name}` : `Kurangi ${line.name}`}
+                    disabled={locked} onClick={() => changeQuantity(line.productId, -1)}>−</button>
+                  <output aria-label={`Jumlah ${line.name}`}>{line.quantity}</output>
+                  <button type="button" aria-label={`Tambah ${line.name}`}
+                    disabled={locked || !canAddItem(catalog.get(line.productId), cart)}
+                    onClick={() => changeQuantity(line.productId, 1)}>+</button>
+                </span>
+              </li>
+            ))}
+          </ul>
 
           {feedback?.kind === "error" ? (
             <p className={styles.notice} role="alert" ref={feedbackRef}>{feedback.text}</p>
-          ) : payment === "qris_static" ? (
-            <p className={styles.hint}>Simpan setelah pembayaran diterima.</p>
           ) : null}
 
-          {!retry && quantity > available ? (
-            <p className={styles.hint}>Stok berubah. Kurangi jumlah atau pilih minuman lain.</p>
+          {!locked && priceChanged ? (
+            <div className={styles.notice} role="status">
+              <p>Harga menu berubah. Perbarui harga dan cek total sebelum mencatat.</p>
+              <button type="button" onClick={acceptCurrentPrices}>Pakai harga terbaru</button>
+            </div>
           ) : null}
 
-          <button type="submit" className={styles.save} disabled={pending || (!retry && !canSubmit)}>
-            {pending ? "Menyimpan…" : retry ? "Coba simpan lagi" : `Simpan · ${currency.format(orderTotal)}`}
-          </button>
-        </form>
+          {!locked && (packagingShort || stockShort) ? (
+            <p className={styles.hint}>{packagingShort
+              ? "Gelas atau tutup tidak cukup. Sesuaikan jumlah di rincian pesanan."
+              : "Stok minuman tidak cukup. Sesuaikan jumlah di rincian pesanan."}</p>
+          ) : null}
+
+          {pending || retry ? (
+            <button type="button" className={styles.payCash} disabled={pending} onClick={() => void savePayment()}>
+              {pending ? "Menyimpan…" : "Coba simpan lagi"}
+            </button>
+          ) : (
+            <>
+              <div className={styles.paymentActions}>
+                <button type="button" className={styles.payCash} disabled={!canPay}
+                  onClick={() => void savePayment("cash")}>Catat tunai</button>
+                <button type="button" className={styles.payQris} disabled={!canPay}
+                  onClick={() => void savePayment("qris_static")}>Catat QRIS</button>
+              </div>
+              <p className={styles.hint}>Untuk QRIS, catat setelah pembayaran diterima.</p>
+            </>
+          )}
+        </section>
       ) : null}
     </section>
   );

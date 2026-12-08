@@ -34,10 +34,10 @@
 .choiceActive { background: var(--green, #244d36); border-color: var(--green, #244d36); color: #fff; }
 .primary:hover:not(:disabled) { filter: brightness(.96); }
 .secondary:hover:not(:disabled), .choice:hover:not(:disabled) { background: var(--cream, #f3ebdd); }
-.primary:focus-visible, .secondary:focus-visible, .choice:focus-visible, .choiceActive:focus-visible, .close:focus-visible {
+.primary:focus-visible, .secondary:focus-visible, .choice:focus-visible, .choiceActive:focus-visible, .back:focus-visible {
   outline: 3px solid var(--green, #244d36); outline-offset: 3px;
 }
-.primary:disabled, .secondary:disabled, .close:disabled { cursor: not-allowed; opacity: .55; }
+.primary:disabled, .secondary:disabled, .back:disabled { cursor: not-allowed; opacity: .55; }
 .feedback { margin: 0; border: 1px solid var(--line, #d7ccbb); border-radius: 12px; padding: 12px 14px; background: var(--cream, #f3ebdd); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .wrap > .feedback { margin-top: 14px; }
 .success { color: #244d36; border-color: #9bb39a; background: #e8eee3; }
@@ -56,11 +56,12 @@
 }
 .dialog::backdrop { background: #15181199; }
 .form { margin: 0; padding: 0 22px; min-width: 0; display: grid; gap: 16px; }
-.formHeader { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 0 -22px; padding: 20px 22px 14px; border-bottom: 1px solid var(--line, #d7ccbb); background: var(--paper, #fffcf6); }
+.formHeader { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; margin: 0 -22px; padding: 20px 22px 14px; border-bottom: 1px solid var(--line, #d7ccbb); background: var(--paper, #fffcf6); }
 .formHeader > div { min-width: 0; }
 .formHeader h3 { margin: 5px 0 0; font-size: 25px; line-height: 1.2; letter-spacing: -.02em; }
 .formHeader h3:focus { outline: 0; }
-.close { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--line, #d7ccbb); border-radius: 12px; background: var(--paper, #fffcf6); color: var(--ink, #151811); font: inherit; font-size: 26px; cursor: pointer; touch-action: manipulation; }
+.back { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line, #d7ccbb); border-radius: 12px; background: var(--paper, #fffcf6); color: var(--ink, #151811); font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; }
+.back span { font-size: 20px; line-height: 1; }
 .fields { display: grid; gap: 18px; margin: 0; padding: 0; min-width: 0; border: 0; }
 .fields label { display: grid; gap: 8px; font-size: 15px; font-weight: 700; line-height: 1.4; min-width: 0; }
 .optional { color: var(--muted, #605a4f); font-size: 14px; font-weight: 400; }
@@ -90,7 +91,7 @@
 .reconciliationPreview strong { font-size: 16px; }
 .reconciliationPreview small { color: var(--muted, #605a4f); font-size: 14px; }
 .wasteChoice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.formFooter { position: sticky; bottom: 0; z-index: 2; display: grid; grid-template-columns: minmax(80px, .7fr) minmax(0, 1.7fr); gap: 10px; margin: 0 -22px; padding: 14px 22px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line, #d7ccbb); background: var(--paper, #fffcf6); }
+.formFooter { position: sticky; bottom: 0; z-index: 2; display: grid; margin: 0 -22px; padding: 14px 22px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line, #d7ccbb); background: var(--paper, #fffcf6); }
 @media (max-width: 560px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .card { padding: 12px; gap: 5px; min-height: 96px; }
@@ -129,6 +130,5 @@
 .fields .discardRow:has(input:checked) { background: #e8eee3; border-color: #9bb39a; }
 .fields .discardRow input { width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--green, #244d36); }
 .card[data-kind="discard"], .card[data-kind="adjust_batch"], .card[data-kind="adjust_ingredient"] { min-height: 48px; }
-.formFooter > button:only-child { grid-column: 1 / -1; }
 .fields details > summary { color: var(--green, #244d36); cursor: pointer; padding: 10px 0; }
 .fields details > label { margin-top: 8px; }

@@ -24,7 +24,7 @@ export async function GET() {
   const admin = createAdminClient();
   const [items, suppliers, recipes] = await Promise.all([
     admin.from("inventory_items")
-      .select("id,sku,name,unit,category,supplier_id,standard_unit_cost")
+      .select("id,sku,name,unit,category,supplier_id,standard_unit_cost,operator_stock_unit,operator_stock_tracked")
       .order("category").order("name"),
     admin.from("suppliers")
       .select("id,name,lead_days,is_active")

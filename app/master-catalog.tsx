@@ -1,10 +1,10 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import styles from "./master-catalog.module.css";
 
-type CatalogTab = "recipes" | "inventory";
+type CatalogTab = "recipes" | "inventory" | "items";
 type Supplier = {
   id: string;
   name: string;
@@ -19,6 +19,8 @@ type Item = {
   category: "ingredient" | "packaging";
   supplier_id: string | null;
   standard_unit_cost: number;
+  operator_stock_unit: "L" | null;
+  operator_stock_tracked: boolean;
 };
 type RecipeLine = {
   item_id: string;
@@ -46,6 +48,42 @@ type Recipe = {
   recipe_versions: RecipeVersion[];
 };
 type Notice = { tone: "success" | "error"; text: string } | null;
+type ItemDraft = {
+  sku: string;
+  name: string;
+  unit: string;
+  category: Item["category"];
+  supplierId: string;
+  cost: string;
+};
+
+const emptyItemDraft: ItemDraft = { sku: "", name: "", unit: "", category: "ingredient", supplierId: "", cost: "" };
+const itemUnits = [
+  { unit: "L", label: "Liter (L)" },
+  { unit: "ml", label: "Mililiter (mL)" },
+  { unit: "g", label: "Gram (g)" },
+  { unit: "kg", label: "Kilogram (kg)" },
+  { unit: "pcs", label: "Buah (pcs)" },
+];
+const itemMoney = new Intl.NumberFormat("id-ID", {
+  style: "currency", currency: "IDR", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+
+function itemUnit(item: Item) {
+  return item.operator_stock_unit ?? (item.unit.toLowerCase() === "ml" ? "ml" : item.unit);
+}
+
+function unitLabel(unit: string) {
+  return unit === "ml" ? "mL" : unit;
+}
+
+function unitCost(item: Item) {
+  return item.operator_stock_unit === "L" ? Math.round(Number(item.standard_unit_cost) * 1000) : Number(item.standard_unit_cost);
+}
+
+function skuForName(name: string) {
+  return name.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+}
 
 const money = new Intl.NumberFormat("id-ID", {
   style: "currency",
@@ -71,8 +109,10 @@ function apiError(error: { message?: string } | null, fallback: string) {
 
 export function MasterCatalog({
   initialTab = "recipes",
+  onBack,
 }: {
   initialTab?: CatalogTab;
+  onBack?: () => void;
 }) {
   const [tab, setTab] = useState<CatalogTab>(initialTab);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -81,13 +121,21 @@ export function MasterCatalog({
   const [selectedRecipeId, setSelectedRecipeId] = useState<string>("");
   const [editingRecipeName, setEditingRecipeName] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingSupplierId, setEditingSupplierId] = useState("");
   const [supplierDraft, setSupplierDraft] = useState({ name: "", leadDays: "" });
   const [editingItemId, setEditingItemId] = useState("");
-  const [itemDraft, setItemDraft] = useState({
-    sku: "", name: "", unit: "", category: "ingredient", supplierId: "", cost: "",
-  });
+  const [itemDraft, setItemDraft] = useState<ItemDraft>(emptyItemDraft);
+  const [itemSearch, setItemSearch] = useState("");
+  const focusedItems = initialTab === "items";
+  const editingStockItem = tab !== "recipes" && Boolean(editingItemId);
+  const previouslyEditingStockItem = useRef(false);
+  const itemEditorHeading = useRef<HTMLHeadingElement>(null);
+  const itemListHeading = useRef<HTMLHeadingElement>(null);
+  const currentItem = items.find((item) => item.id === editingItemId);
+  const itemSearchText = itemSearch.trim().toLocaleLowerCase("id-ID");
+  const matchingItems = items.filter((item) => `${item.name} ${item.sku}`.toLocaleLowerCase("id-ID").includes(itemSearchText));
   const [notice, setNotice] = useState<Notice>(null);
   const [draft, setDraft] = useState<{
     name: string;
@@ -121,8 +169,14 @@ export function MasterCatalog({
 
   async function loadCatalog() {
     setLoading(true);
+    setCatalogError(false);
     try {
       const response = await fetch("/api/admin/catalog", { cache: "no-store" });
+      if (response.status === 401 || response.status === 403) {
+        setNotice({ tone: "error", text: "Masuk dengan akun Master untuk membuka katalog." });
+        setCatalogError(true);
+        return false;
+      }
       if (!response.ok) throw new Error("catalog_unavailable");
       const catalog = await response.json() as {
         items?: Item[]; suppliers?: Supplier[]; recipes?: Recipe[];
@@ -132,21 +186,28 @@ export function MasterCatalog({
       setItems(nextItems);
       setSuppliers(catalog.suppliers ?? []);
       setRecipes(nextRecipes);
-      setNotice(null);
-    setSelectedRecipeId((current) =>
-      current && nextRecipes.some((recipe) => recipe.id === current)
-        ? current
-        : current === "__new__" ? current : "",
-    );
+      setSelectedRecipeId((current) =>
+        current === "__new__" || nextRecipes.some((recipe) => recipe.id === current) ? current : "",
+      );
+      return true;
     } catch {
       setNotice({ tone: "error", text: "Katalog Master tidak dapat dimuat. Coba muat ulang." });
+      setCatalogError(true);
+      return false;
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
   useEffect(() => {
     void loadCatalog();
   }, []);
+
+  useEffect(() => {
+    if (previouslyEditingStockItem.current === editingStockItem) return;
+    previouslyEditingStockItem.current = editingStockItem;
+    (editingStockItem ? itemEditorHeading : itemListHeading).current?.focus();
+  }, [editingStockItem]);
 
   useEffect(() => {
     if (!selectedRecipe || !selectedVersion) return;
@@ -314,7 +375,8 @@ export function MasterCatalog({
 
   async function addSupplier(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const name = String(form.get("supplier_name") ?? "").trim();
     const leadDays = Number(form.get("lead_days"));
     if (!name || !Number.isInteger(leadDays) || leadDays < 0) {
@@ -340,7 +402,7 @@ export function MasterCatalog({
       });
       return;
     }
-    event.currentTarget.reset();
+    formElement.reset();
     setNotice({ tone: "success", text: "Pemasok ditambahkan." });
     await loadCatalog();
   }
@@ -399,82 +461,105 @@ export function MasterCatalog({
     }
   }
 
-  async function addItem(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const sku = String(form.get("sku") ?? "")
-      .trim()
-      .toUpperCase();
-    const name = String(form.get("item_name") ?? "").trim();
-    const unit = String(form.get("unit") ?? "").trim();
-    const category = String(form.get("category") ?? "");
-    const supplierId = String(form.get("supplier_id") ?? "") || null;
-    const cost = Number(form.get("standard_unit_cost"));
-    if (
-      !sku ||
-      !name ||
-      !unit ||
-      !["ingredient", "packaging"].includes(category) ||
-      !Number.isFinite(cost) ||
-      cost < 0
-    ) {
-      setNotice({
-        tone: "error",
-        text: "Lengkapi SKU, nama, unit, kategori, dan biaya standar.",
-      });
-      return;
-    }
-    setSaving(true);
+  function openNewItem() {
+    setEditingItemId("__new__");
+    setItemDraft(emptyItemDraft);
     setNotice(null);
-    const { error } = await createClient().from("inventory_items").insert({
-      sku,
-      name,
-      unit,
-      category,
-      supplier_id: supplierId,
-      standard_unit_cost: cost,
-    });
-    setSaving(false);
-    if (error) {
-      setNotice({
-        tone: "error",
-        text:
-          error.code === "23505"
-            ? "SKU ini sudah digunakan."
-            : apiError(error, "Item belum dapat disimpan."),
-      });
-      return;
-    }
-    event.currentTarget.reset();
-    setNotice({ tone: "success", text: "Item master ditambahkan." });
-    await loadCatalog();
   }
 
   function beginItemEdit(item: Item) {
     setEditingItemId(item.id);
-    setItemDraft({ sku: item.sku, name: item.name, unit: item.unit, category: item.category, supplierId: item.supplier_id ?? "", cost: String(item.standard_unit_cost) });
+    setItemDraft({
+      sku: item.sku,
+      name: item.name,
+      unit: itemUnit(item),
+      category: item.category,
+      supplierId: item.supplier_id ?? "",
+      cost: Number(item.standard_unit_cost) > 0 ? String(unitCost(item)) : "",
+    });
     setNotice(null);
   }
 
-  async function saveItem(itemId: string) {
-    const cost = Number(itemDraft.cost);
-    if (!itemDraft.sku.trim() || !itemDraft.name.trim() || !itemDraft.unit.trim() || !["ingredient", "packaging"].includes(itemDraft.category) || !Number.isFinite(cost) || cost < 0) {
-      setNotice({ tone: "error", text: "Lengkapi data item dan biaya standar yang valid." });
-      return;
-    }
-    setSaving(true);
-    const { error } = await createClient().from("inventory_items").update({
-      sku: itemDraft.sku.trim().toUpperCase(), name: itemDraft.name.trim(), unit: itemDraft.unit.trim(),
-      category: itemDraft.category, supplier_id: itemDraft.supplierId || null, standard_unit_cost: cost,
-    }).eq("id", itemId);
-    setSaving(false);
-    if (error) {
-      setNotice({ tone: "error", text: error.code === "23505" ? "SKU ini sudah digunakan." : apiError(error, "Item belum dapat diperbarui.") });
-      return;
-    }
+  function closeItemEditor() {
     setEditingItemId("");
-    setNotice({ tone: "success", text: "Item dan biaya standar diperbarui untuk transaksi berikutnya." });
-    await loadCatalog();
+    setNotice(null);
+  }
+
+  function changeItemUnit(unit: string) {
+    setItemDraft((current) => {
+      const wasVolume = current.unit === "L" || current.unit === "ml";
+      const isVolume = unit === "L" || unit === "ml";
+      let cost = current.cost;
+      if (cost && wasVolume && isVolume) {
+        const displayedCost = Number(cost);
+        cost = unit === "L" ? String(Math.round(displayedCost * 1000)) : String((displayedCost / 1000).toFixed(2));
+      } else if (current.unit && current.unit !== unit) cost = "";
+      return { ...current, unit, cost };
+    });
+  }
+
+  async function saveItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const creating = editingItemId === "__new__";
+    const name = itemDraft.name.trim();
+    const sku = itemDraft.sku.trim().toUpperCase() || skuForName(name);
+    const displayedCost = Number(itemDraft.cost);
+    const baseCost = itemDraft.unit === "L" ? displayedCost / 1000 : displayedCost;
+    const cost = Math.round(baseCost * 100) / 100;
+    if (
+      !name || !sku || !itemDraft.unit || (!creating && !currentItem) ||
+      !Number.isFinite(cost) || cost < 0 || cost > 999_999_999_999.99 ||
+      Math.abs(cost - baseCost) >= 0.000001
+    ) {
+      setNotice({ tone: "error", text: "Periksa nama, kode, satuan, dan biaya. Jika memakai liter, isi biaya dalam kelipatan Rp10." });
+      return;
+    }
+    const duplicate = items.find((item) => item.id !== editingItemId && item.sku.trim().toUpperCase() === sku);
+    if (duplicate) {
+      setNotice({ tone: "error", text: `Kode ${sku} sudah dipakai oleh ${duplicate.name}. Buka item tersebut untuk mengubahnya.` });
+      return;
+    }
+
+    setSaving(true);
+    setNotice(null);
+    try {
+      const table = createClient().from("inventory_items");
+      const values = {
+        sku,
+        name,
+        category: itemDraft.category,
+        supplier_id: itemDraft.supplierId || null,
+        standard_unit_cost: cost,
+        operator_stock_unit: itemDraft.unit === "L" ? "L" : null,
+      };
+      const query = creating
+        ? table.insert({ ...values, unit: itemDraft.unit === "L" ? "ml" : itemDraft.unit, operator_default_stock: true, operator_stock_tracked: true })
+        : table.update(values).eq("id", editingItemId);
+      const { error } = await query.select("id").single();
+      if (error) {
+        setNotice({
+          tone: "error",
+          text: error.code === "23505" ? `Kode ${sku} sudah terdaftar. Buka item tersebut untuk mengubahnya.`
+            : apiError(error, "Item belum dapat disimpan. Periksa data dan coba lagi."),
+        });
+        return;
+      }
+      setEditingItemId("");
+      if (creating) setItemSearch("");
+      const refreshed = await loadCatalog();
+      setNotice({
+        tone: refreshed ? "success" : "error",
+        text: refreshed
+          ? `${name} ${creating ? "ditambahkan ke katalog" : "diperbarui"}.`
+          : `${name} tersimpan. Muat ulang untuk memperbarui daftar.`,
+      });
+    } catch {
+      setNotice({ tone: "error", text: "Hasil simpan belum bisa dikonfirmasi. Muat ulang katalog sebelum mencoba lagi." });
+      setCatalogError(true);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function recipeCosts(recipe: Recipe) {
@@ -490,7 +575,10 @@ export function MasterCatalog({
 
   return (
     <section className={styles.catalog} aria-label="Master katalog">
-      <div className={styles.tabs} role="tablist" aria-label="Master katalog">
+      {focusedItems && onBack && !editingStockItem ? (
+        <button type="button" className={styles.catalogBack} onClick={onBack}>← Kembali</button>
+      ) : null}
+      {!focusedItems && !editingStockItem ? <div className={styles.tabs} role="tablist" aria-label="Master katalog">
         <button
           type="button"
           role="tab"
@@ -507,34 +595,32 @@ export function MasterCatalog({
           className={tab === "inventory" ? styles.tabActive : styles.tab}
           onClick={() => setTab("inventory")}
         >
-          Stok & Pemasok
+          Bahan & kemasan
         </button>
-      </div>
+      </div> : null}
       {notice ? (
         <div
           className={`${styles.notice} ${notice.tone === "error" ? styles.noticeError : styles.noticeSuccess}`}
-          role="status"
+          role={notice.tone === "error" ? "alert" : "status"}
         >
           {notice.text}
         </div>
       ) : null}
 
-      <details className={styles.guide}>
-        <summary>{tab === "recipes" ? "Panduan input resep + contoh Americano" : "Panduan pemasok, biaya, dan stok"}</summary>
-        {tab === "recipes" ? (
+      {catalogError ? (
+        <button type="button" className={styles.catalogBack} disabled={loading || saving} onClick={() => { setNotice(null); void loadCatalog(); }}>
+          Muat ulang katalog
+        </button>
+      ) : null}
+
+      {tab === "recipes" ? <details className={styles.guide}>
+        <summary>Panduan input resep + contoh Americano</summary>
           <div>
             <p><strong>Contoh Americano 1.200 mL:</strong> 160 mL espresso concentrate + 1.040 mL air = 8 gelas × 150 mL.</p>
-            <p>Jika concentrate Rp100.000/liter, isi biaya <strong>Rp100 per ml</strong>. Bahan per cup Rp2.000; cup + lid Rp730; total COGS contoh Rp2.730/cup.</p>
+            <p>Jika concentrate Rp100.000 per L, isi biaya <strong>Rp100.000 per L</strong> di katalog bahan. Bahan per cup Rp2.000; cup + lid Rp730; total COGS contoh Rp2.730/cup.</p>
             <p>Untuk mengubah resep, buka kartu produk lalu terbitkan versi baru. Histori batch lama tidak berubah.</p>
           </div>
-        ) : (
-          <div>
-            <p><strong>Pemasok:</strong> isi nama dan lead time. Gunakan Edit untuk koreksi. Jika sudah dipakai, Hapus akan mengarsipkan pemasok agar histori aman.</p>
-            <p><strong>Biaya item:</strong> masukkan biaya per unit terkecil yang dipilih—misalnya Rp100 per ml, bukan Rp100.000 per liter.</p>
-            <p><strong>Jumlah stok lokasi:</strong> diperbarui lewat Penerimaan, Waste, atau Stock Opname pada halaman lokasi; bukan ditimpa dari master item.</p>
-          </div>
-        )}
-      </details>
+      </details> : null}
 
       {tab === "recipes" ? (
         <div className={styles.recipeLayout}>
@@ -973,151 +1059,141 @@ export function MasterCatalog({
           </div> : null}
         </div>
       ) : (
-        <div className={styles.inventoryLayout}>
-          <section className={styles.inventoryPanel}>
-            <header className={styles.sectionHead}>
-              <div>
-                <div className={styles.eyebrow}>PEMASOK</div>
-                <h2>Daftar pemasok</h2>
-              </div>
-              <span>{suppliers.filter((supplier) => supplier.is_active).length} aktif</span>
-            </header>
-            <form className={styles.inlineForm} onSubmit={addSupplier}>
-              <input name="supplier_name" placeholder="Nama pemasok" required />
-              <input
-                name="lead_days"
-                aria-label="Lead time hari"
-                type="number"
-                min="0"
-                step="1"
-                placeholder="Lead time"
-                required
-              />
-              <button disabled={saving} type="submit">
-                Tambah
-              </button>
-            </form>
-            <div className={styles.rows}>
-              {suppliers.map((supplier) => (
-                <div className={styles.row} key={supplier.id}>
-                  {editingSupplierId === supplier.id ? (
-                    <div className={styles.rowEditor}>
-                      <input aria-label="Nama pemasok" value={supplierDraft.name} onChange={(event) => setSupplierDraft((current) => ({ ...current, name: event.target.value }))} />
-                      <input aria-label="Lead time hari" type="number" min="0" step="1" value={supplierDraft.leadDays} onChange={(event) => setSupplierDraft((current) => ({ ...current, leadDays: event.target.value }))} />
-                      <button type="button" disabled={saving} onClick={() => void saveSupplier(supplier.id)}>Simpan</button>
-                      <button type="button" className={styles.secondaryButton} onClick={() => setEditingSupplierId("")}>Batal</button>
-                    </div>
+        <div className={styles.itemCatalog}>
+          {editingStockItem ? (
+            <section className={styles.itemCatalogPanel}>
+              <button type="button" className={styles.catalogBack} disabled={saving} onClick={closeItemEditor}>← Kembali ke daftar bahan</button>
+              <h2 ref={itemEditorHeading} tabIndex={-1}>{currentItem ? `Edit ${currentItem.name}` : "Tambah bahan atau kemasan"}</h2>
+              <form id="master-item-editor" aria-label={currentItem ? "Edit item katalog" : "Tambah bahan atau kemasan"} className={styles.stockEditor} onSubmit={saveItem}>
+                <label>Nama item
+                  <input value={itemDraft.name} onChange={(event) => setItemDraft((current) => ({ ...current, name: event.target.value }))} maxLength={120} disabled={saving} required />
+                </label>
+                <label>Kategori
+                  <select value={itemDraft.category} onChange={(event) => setItemDraft((current) => ({ ...current, category: event.target.value as Item["category"] }))} disabled={saving}>
+                    <option value="ingredient">Bahan baku</option>
+                    <option value="packaging">Kemasan</option>
+                  </select>
+                </label>
+                <label>Satuan stok
+                  {currentItem && currentItem.unit.toLowerCase() !== "ml" ? (
+                    <input value={unitLabel(itemDraft.unit)} readOnly />
                   ) : (
-                    <>
-                      <div><strong>{supplier.name}</strong><small>{supplier.is_active ? "Aktif" : "Tidak aktif"} · {supplier.lead_days} hari</small></div>
-                      <div className={styles.rowActions}>
-                        <button type="button" onClick={() => beginSupplierEdit(supplier)}>Edit</button>
-                        <button type="button" onClick={() => void toggleSupplier(supplier)}>{supplier.is_active ? "Nonaktifkan" : "Aktifkan"}</button>
-                        <button type="button" className={styles.dangerButton} onClick={() => void removeSupplier(supplier)}>Hapus</button>
-                      </div>
-                    </>
+                    <select value={itemDraft.unit} onChange={(event) => changeItemUnit(event.target.value)} disabled={saving} required>
+                      <option value="" disabled>Pilih satuan</option>
+                      {itemUnits.filter(({ unit }) => !currentItem || unit === "L" || unit === "ml").map(({ unit, label }) => (
+                        <option key={unit} value={unit}>{label}</option>
+                      ))}
+                    </select>
                   )}
+                </label>
+                <label>Biaya standar {itemDraft.unit ? `(Rp per ${unitLabel(itemDraft.unit)})` : "(Rp)"}
+                  <input value={itemDraft.cost} onChange={(event) => setItemDraft((current) => ({ ...current, cost: event.target.value }))} type="number" inputMode="decimal" min="0" step={itemDraft.unit === "L" ? "10" : "0.01"} placeholder="Opsional" disabled={saving || !itemDraft.unit} />
+                  {itemDraft.unit === "L" ? <small>Kelipatan Rp10.</small> : null}
+                </label>
+                <details className={styles.itemOptions}>
+                  <summary>Kode item dan pemasok</summary>
+                  <div className={styles.stockEditor}>
+                    <label>Kode item (SKU)
+                      <input value={itemDraft.sku} onChange={(event) => setItemDraft((current) => ({ ...current, sku: event.target.value }))} maxLength={80} placeholder={skuForName(itemDraft.name) || "Otomatis dari nama item"} disabled={saving} />
+                    </label>
+                    <label>Pemasok
+                      <select value={itemDraft.supplierId} onChange={(event) => setItemDraft((current) => ({ ...current, supplierId: event.target.value }))} disabled={saving}>
+                        <option value="">Tanpa pemasok</option>
+                        {suppliers.filter((supplier) => supplier.is_active || supplier.id === itemDraft.supplierId).map((supplier) => (
+                          <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </details>
+                <div className={styles.stockEditorFooter}>
+                  <button type="button" className={styles.catalogBack} disabled={saving} onClick={closeItemEditor}>Batal</button>
+                  <button type="submit" className={styles.stockPrimary} disabled={saving || loading || catalogError}>{saving ? "Menyimpan…" : currentItem ? "Simpan perubahan" : "Simpan item"}</button>
                 </div>
-              ))}
-              {!loading && !suppliers.length ? (
-                <p className={styles.muted}>Belum ada pemasok.</p>
-              ) : null}
-            </div>
-          </section>
-          <section className={styles.inventoryPanel}>
-            <header className={styles.sectionHead}>
-              <div>
-                <div className={styles.eyebrow}>MASTER ITEM</div>
-                <h2>Bahan dan kemasan</h2>
-              </div>
-              <span>{items.length} item</span>
-            </header>
-            <form className={styles.itemForm} onSubmit={addItem}>
-              <input name="sku" placeholder="SKU · contoh CUP-12OZ" required />
-              <input name="item_name" placeholder="Nama item" required />
-              <select name="category" defaultValue="ingredient">
-                <option value="ingredient">Bahan baku</option>
-                <option value="packaging">Kemasan</option>
-              </select>
-              <input name="unit" placeholder="Unit · ml / g / pcs" required />
-              <select name="supplier_id" defaultValue="">
-                <option value="">Tanpa pemasok</option>
-                {suppliers.filter((supplier) => supplier.is_active).map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                name="standard_unit_cost"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Biaya per unit"
-                required
-              />
-              <button disabled={saving} type="submit">
-                Tambah item
-              </button>
-            </form>
-            <div className={styles.tableWrap}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Tipe</th>
-                    <th>Pemasok</th>
-                    <th>Biaya standar</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.id}>
-                      {editingItemId === item.id ? <>
-                        <td colSpan={4}>
-                          <div className={styles.itemEditor}>
-                            <input aria-label="SKU" value={itemDraft.sku} onChange={(event) => setItemDraft((current) => ({ ...current, sku: event.target.value }))} />
-                            <input aria-label="Nama item" value={itemDraft.name} onChange={(event) => setItemDraft((current) => ({ ...current, name: event.target.value }))} />
-                            <select aria-label="Kategori" value={itemDraft.category} onChange={(event) => setItemDraft((current) => ({ ...current, category: event.target.value }))}><option value="ingredient">Bahan baku</option><option value="packaging">Kemasan</option></select>
-                            <input aria-label="Unit" value={itemDraft.unit} onChange={(event) => setItemDraft((current) => ({ ...current, unit: event.target.value }))} />
-                            <select aria-label="Pemasok" value={itemDraft.supplierId} onChange={(event) => setItemDraft((current) => ({ ...current, supplierId: event.target.value }))}><option value="">Tanpa pemasok</option>{suppliers.filter((supplier) => supplier.is_active || supplier.id === item.supplier_id).map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>
-                            <input aria-label="Biaya per unit" type="number" min="0" step="0.01" value={itemDraft.cost} onChange={(event) => setItemDraft((current) => ({ ...current, cost: event.target.value }))} />
-                            <button type="button" disabled={saving} onClick={() => void saveItem(item.id)}>Simpan</button>
-                            <button type="button" className={styles.secondaryButton} onClick={() => setEditingItemId("")}>Batal</button>
+              </form>
+            </section>
+          ) : (
+            <>
+              <section className={styles.itemCatalogPanel} aria-label="Katalog bahan dan kemasan">
+                <div className={styles.stockHeader}>
+                  <div>
+                    <h2 ref={itemListHeading} tabIndex={-1}>Daftar bahan & kemasan</h2>
+                    <p>Tambah item untuk dipakai di stok gerobak.</p>
+                  </div>
+                  <button type="button" className={styles.stockPrimary} disabled={loading || catalogError || saving} onClick={openNewItem}>
+                    Tambah bahan atau kemasan
+                  </button>
+                </div>
+                {items.length ? (
+                  <label className={styles.stockSearch}>Cari item atau kode
+                    <input type="search" value={itemSearch} onChange={(event) => setItemSearch(event.target.value)} placeholder="Contoh: Susu" />
+                  </label>
+                ) : null}
+                {matchingItems.length > 0 ? (
+                  <ul className={styles.stockList}>
+                    {matchingItems.map((item) => (
+                      <li className={styles.stockListItem} key={item.id}>
+                        <div>
+                          <strong>{item.name}</strong>
+                          <small>{item.category === "ingredient" ? "Bahan baku" : "Kemasan"} · {unitLabel(itemUnit(item))} · {item.sku}</small>
+                          <small>{item.operator_stock_tracked === false ? "Tidak dihitung dalam stok gerobak" : unitCost(item) > 0 ? `${itemMoney.format(unitCost(item))} / ${unitLabel(itemUnit(item))}` : "Biaya belum diisi"}</small>
+                        </div>
+                        <button type="button" className={styles.catalogBack} disabled={loading || saving || catalogError} aria-label={`Edit ${item.name}`} onClick={() => beginItemEdit(item)}>Edit</button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : !catalogError ? (
+                  <p className={styles.stockEmpty}>{loading ? "Memuat bahan dan kemasan…" : itemSearchText ? "Tidak ada item yang cocok." : "Belum ada bahan atau kemasan di katalog."}</p>
+                ) : null}
+              </section>
+              <details className={styles.catalogSuppliers}>
+                <summary>Pemasok</summary>
+                <div>
+                <form className={styles.inlineForm} onSubmit={addSupplier}>
+                  <input name="supplier_name" placeholder="Nama pemasok" required />
+                  <input
+                    name="lead_days"
+                    aria-label="Lead time hari"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="Lead time"
+                    required
+                  />
+                  <button disabled={saving} type="submit">
+                    Tambah
+                  </button>
+                </form>
+                <div className={styles.rows}>
+                  {suppliers.map((supplier) => (
+                    <div className={styles.row} key={supplier.id}>
+                      {editingSupplierId === supplier.id ? (
+                        <div className={styles.rowEditor}>
+                          <input aria-label="Nama pemasok" value={supplierDraft.name} onChange={(event) => setSupplierDraft((current) => ({ ...current, name: event.target.value }))} />
+                          <input aria-label="Lead time hari" type="number" min="0" step="1" value={supplierDraft.leadDays} onChange={(event) => setSupplierDraft((current) => ({ ...current, leadDays: event.target.value }))} />
+                          <button type="button" disabled={saving} onClick={() => void saveSupplier(supplier.id)}>Simpan</button>
+                          <button type="button" className={styles.secondaryButton} onClick={() => setEditingSupplierId("")}>Batal</button>
+                        </div>
+                      ) : (
+                        <>
+                          <div><strong>{supplier.name}</strong><small>{supplier.is_active ? "Aktif" : "Tidak aktif"} · {supplier.lead_days} hari</small></div>
+                          <div className={styles.rowActions}>
+                            <button type="button" onClick={() => beginSupplierEdit(supplier)}>Edit</button>
+                            <button type="button" onClick={() => void toggleSupplier(supplier)}>{supplier.is_active ? "Nonaktifkan" : "Aktifkan"}</button>
+                            <button type="button" className={styles.dangerButton} onClick={() => void removeSupplier(supplier)}>Hapus</button>
                           </div>
-                        </td>
-                      </> : <>
-                      <td>
-                        <strong>{item.name}</strong>
-                        <small>
-                          {item.sku} · {item.unit}
-                        </small>
-                      </td>
-                      <td>
-                        {item.category === "ingredient"
-                          ? "Bahan baku"
-                          : "Kemasan"}
-                      </td>
-                      <td>
-                        {suppliers.find(
-                          (supplier) => supplier.id === item.supplier_id,
-                        )?.name ?? "—"}
-                      </td>
-                      <td>
-                        {money.format(Number(item.standard_unit_cost))}
-                        <small>per {item.unit}</small>
-                        <button type="button" className={styles.tableEdit} onClick={() => beginItemEdit(item)}>Edit</button>
-                      </td>
-                      </>}
-                    </tr>
+                        </>
+                      )}
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
-            {!loading && !items.length ? (
-              <p className={styles.muted}>Belum ada item master.</p>
-            ) : null}
-          </section>
+                  {!loading && !suppliers.length ? (
+                    <p className={styles.muted}>Belum ada pemasok.</p>
+                  ) : null}
+                </div>
+                </div>
+              </details>
+            </>
+          )}
         </div>
       )}
     </section>

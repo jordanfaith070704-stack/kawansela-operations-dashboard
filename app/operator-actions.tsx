@@ -836,11 +836,13 @@ export function OperatorActions({
             onSubmit={submitActions[active]}
           >
             <div className={styles.formHeader}>
+              <button className={styles.back} type="button" disabled={pending} onClick={closeAction}>
+                <span aria-hidden="true">←</span> Kembali
+              </button>
               <div>
                 {compactAction ? null : <span className={styles.eyebrow}>OPERASIONAL GEROBAK</span>}
                 <h3 id={`${dialogId}-title`} ref={dialogTitleRef} tabIndex={-1}>{actionDetails[active].title}</h3>
               </div>
-              <button className={styles.close} type="button" disabled={pending} onClick={closeAction} aria-label="Batalkan dan tutup formulir">×</button>
             </div>
             <p id={`${dialogId}-description`} className={styles.help}>{actionDetails[active].detail}</p>
             {feedback ? (
@@ -1075,7 +1077,6 @@ export function OperatorActions({
               ) : null}
             </fieldset>
             <div className={styles.formFooter}>
-              {compactAction ? null : <button className={styles.secondary} type="button" disabled={pending} onClick={closeAction}>Batal</button>}
               <button className={styles.primary} type="submit" disabled={cannotSubmit}>{pending ? "Menyimpan…" : submitLabels[active]}</button>
             </div>
             {pending ? <p className={styles.help} role="status">Tunggu sampai penyimpanan selesai sebelum menutup formulir.</p> : null}

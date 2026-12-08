@@ -21,17 +21,18 @@ type RegisterNavigate = (view: RegisterDestination) => void;
 
 export function OperatorRegisterNavigation({
   active,
+  parentTab,
   onNavigate,
 }: {
   active: string;
+  parentTab?: string;
   onNavigate: RegisterNavigate;
 }) {
-  const section = active === "Produksi" ? "Stok"
-    : settingsItems.some((item) => item.view === active) ? "Pengaturan" : active;
+  const section = parentTab ?? active;
   return (
     <nav className={styles.bottomNav} aria-label="Navigasi operator">
       {tabs.map(({ view, label, icon }) => (
-        <button key={view} type="button" aria-current={view === section ? (view === active ? "page" : "location") : undefined}
+        <button key={view} type="button" aria-current={view === section ? (!parentTab && view === active ? "page" : "location") : undefined}
           onClick={() => onNavigate(view)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={icon} />

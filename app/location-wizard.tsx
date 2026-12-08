@@ -18,7 +18,11 @@ type Location = {
 
 const locationFields = "id,code,name,city,timezone,is_active,opening_date";
 
-export function LocationWizard({ initialLocationId = null }: { initialLocationId?: string | null }) {
+export function LocationWizard({ initialLocationId = null, onBack, backLabel }: {
+  initialLocationId?: string | null;
+  onBack?: () => void;
+  backLabel?: string;
+}) {
   const [locations, setLocations] = useState<Location[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
   const [open, setOpen] = useState(false);
@@ -101,7 +105,11 @@ export function LocationWizard({ initialLocationId = null }: { initialLocationId
       {selectedLocation ? (
         <LocationDetail
           location={selectedLocation}
-          onBack={() => setSelectedLocation(null)}
+          backLabel={initialLocationId && onBack ? backLabel : undefined}
+          onBack={() => {
+            if (initialLocationId && onBack) onBack();
+            else setSelectedLocation(null);
+          }}
           onArchived={() => {
             setSelectedLocation(null);
             void load();
@@ -109,6 +117,7 @@ export function LocationWizard({ initialLocationId = null }: { initialLocationId
         />
       ) : (
         <>
+          {onBack ? <button type="button" className="wizardBack" onClick={onBack}>← Kembali ke {backLabel}</button> : null}
           <h3>Lokasi dan gerobak</h3>
           <p>Pilih lokasi untuk melihat penjualan, stok, dan rekonsiliasi.</p>
           {error && !open ? <p className="error" role="alert">{error}</p> : null}
@@ -138,7 +147,7 @@ export function LocationWizard({ initialLocationId = null }: { initialLocationId
               <div className="wizardDialog" role="dialog" aria-modal="true" aria-labelledby="location-title" onMouseDown={(event) => event.stopPropagation()}>
                 <div className="wizardHead">
                   <h3 id="location-title">Tambah lokasi</h3>
-                  <button className="wizardClose" type="button" disabled={pending} onClick={() => setOpen(false)} aria-label="Tutup">×</button>
+                  <button className="wizardBack" type="button" disabled={pending} onClick={() => setOpen(false)}>← Kembali</button>
                 </div>
                 {error ? <p className="error" role="alert">{error}</p> : null}
                 <form className="form" onSubmit={createLocation}>

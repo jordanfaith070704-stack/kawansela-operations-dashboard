@@ -6,6 +6,7 @@ import styles from "./sales-view.module.css";
 
 type Sale = {
   id: string;
+  location_id: string;
   quantity: number;
   total: number;
   cogs: number;
@@ -18,11 +19,12 @@ type Sale = {
 type ReceiptGroup = {
   key: string;
   reference: string | null;
+  displayReference: string | null;
   rows: Sale[];
 };
 type Period = "day" | "week" | "month";
 const historyRowLimit = 100;
-const saleFields = "id,external_id,quantity,total,cogs,payment_method,occurred_at,recipes(name),locations(code)";
+const saleFields = "id,location_id,external_id,quantity,total,cogs,payment_method,occurred_at,recipes(name),locations(code)";
 type Rollup = {
   bucket: string;
   revenue: number;
@@ -109,11 +111,15 @@ function formatSaleTime(value: string, period: Period, timeZone: string) {
 }
 
 function receiptIdentity(sale: Sale) {
-  // Preserve the saved receipt grouping for historical line items.
   const match = sale.external_id?.match(/^(.+):receipt:(.+):line:.+$/);
-  return match
-    ? { key: `${match[1]}:receipt:${match[2]}`, reference: match[2] }
-    : { key: sale.id, reference: null };
+  if (!match) return { key: sale.id, reference: null, displayReference: null };
+
+  const [, source, reference] = match;
+  return {
+    key: `${sale.location_id}:${source}:receipt:${reference}`,
+    reference,
+    displayReference: source === "kasir" ? reference.slice(-8).toUpperCase() : reference,
+  };
 }
 
 async function completeHistoryRows(
@@ -125,7 +131,7 @@ async function completeHistoryRows(
   const cutoff = salesRows[historyRowLimit]?.occurred_at;
   if (!cutoff || rows.at(-1)?.occurred_at !== cutoff) return rows;
 
-  // Imported receipt lines share a timestamp. Read the full boundary group so
+  // Lines of one receipt share a timestamp. Read the full boundary group so
   // a limit on line items cannot show a partial receipt with a smaller total.
   const boundaryRows = rows.filter((row) => row.occurred_at === cutoff);
   const receipts = new Set(boundaryRows.map((row) => receiptIdentity(row).key));
@@ -384,7 +390,7 @@ export function SalesView({
     : "#ecece8";
   const historyPanel = showTransactions ? <article className={styles.panel}>
         <h2>{master ? "Riwayat seluruh lokasi" : "Struk & item terbaru"} · {periodLabel}</h2>
-        <p className={styles.historyNote}>{historyLimited ? "Menampilkan transaksi terbaru dalam periode ini." : `Menampilkan ${rows.length} baris penjualan.`}</p>
+        <p className={styles.historyNote}>{historyLimited ? "Menampilkan transaksi terbaru dalam periode ini." : `Menampilkan ${receiptGroups.length} transaksi.`}</p>
         <label className={styles.searchField}>Cari di daftar ini
           <input type="search" value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} placeholder="Nomor struk atau nama minuman" />
         </label>
@@ -395,12 +401,20 @@ export function SalesView({
             const methods = [...new Set(receipt.rows.map((row) => paymentLabel(row.payment_method)))];
             return <details className={styles.receiptCard} key={receipt.key}>
               <summary>
-                <span className={styles.receiptIdentity}><strong>{receipt.reference ? `Struk #${receipt.reference}` : receipt.rows[0].recipes?.name ?? "Penjualan"}</strong><small>{formatSaleTime(receipt.rows[0].occurred_at, period, displayTimeZone)}{master ? ` · ${receipt.rows[0].locations?.code ?? "Lokasi"}` : ""}</small></span>
+                <span className={styles.receiptIdentity}><strong>{receipt.displayReference ? `Struk #${receipt.displayReference}` : receipt.rows[0].recipes?.name ?? "Penjualan"}</strong><small>{formatSaleTime(receipt.rows[0].occurred_at, period, displayTimeZone)}{master ? ` · ${receipt.rows[0].locations?.code ?? "Lokasi"}` : ""}</small></span>
                 <span className={styles.receiptAmount}><strong>{money.format(total)}</strong><small>{cups} gelas tercatat</small></span>
               </summary>
               <div className={styles.receiptBody}>
                 <p className={styles.paymentBadge}>{methods.join(" · ")}</p>
                 {receipt.rows.map((row) => <div className={styles.receiptLine} key={row.id}><span>{row.quantity} × {row.recipes?.name ?? "Produk"}</span><strong>{money.format(Number(row.total))}</strong></div>)}
+                <button type="button" className={styles.moreHistory} onClick={(event) => {
+                  const detail = event.currentTarget.closest("details");
+                  if (!detail) return;
+                  detail.open = false;
+                  detail.querySelector("summary")?.focus();
+                }}>
+                  <span aria-hidden="true">←</span> Kembali ke daftar struk
+                </button>
               </div>
             </details>;
           }) : <p className={styles.empty}>{rows.length ? "Tidak ada hasil dalam daftar ini." : error ? "Riwayat belum tersedia. Coba muat ulang." : "Belum ada penjualan untuk periode ini."}</p>}

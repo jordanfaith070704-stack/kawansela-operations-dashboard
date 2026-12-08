@@ -25,6 +25,7 @@ async function requireMaster() {
           ? claimData.claims.email
           : undefined,
     },
+    session,
     admin: createAdminClient(),
   };
 }
@@ -56,6 +57,7 @@ export async function GET() {
       userId: membership.user_id,
       email: account?.email ?? "Email tidak tersedia",
       displayName: membership.display_name ?? "Tanpa nama",
+      storedDisplayName: membership.display_name,
       role: membership.role,
       locationId: membership.location_id,
       location: location
@@ -69,13 +71,62 @@ export async function GET() {
   return NextResponse.json({ currentEmail: access.user.email, accounts });
 }
 
+const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+async function updateOperatorProfile(
+  session: Awaited<ReturnType<typeof createClient>>,
+  body: Record<string, unknown>,
+) {
+  const { userId, locationId, expectedDisplayName, expectedLocationId } = body;
+  const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+  if (
+    typeof userId !== "string" || !uuidPattern.test(userId) ||
+    typeof locationId !== "string" || !uuidPattern.test(locationId) ||
+    !displayName || [...displayName].length > 120 || /[\u0000-\u001f\u007f]/.test(displayName) ||
+    (expectedDisplayName !== null && typeof expectedDisplayName !== "string") ||
+    (expectedLocationId !== null && (typeof expectedLocationId !== "string" || !uuidPattern.test(expectedLocationId)))
+  ) {
+    return NextResponse.json({ error: "invalid_operator_account_update" }, { status: 400 });
+  }
+
+  const { data, error } = await session.rpc("update_operator_profile", {
+    p_user_id: userId,
+    p_display_name: displayName,
+    p_location_id: locationId,
+    p_expected_display_name: expectedDisplayName,
+    p_expected_location_id: expectedLocationId,
+  });
+  if (!error && typeof data === "boolean") return NextResponse.json({ changed: data });
+  switch (error?.message) {
+    case "not authorized":
+      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    case "invalid operator account update":
+      return NextResponse.json({ error: "invalid_operator_account_update" }, { status: 400 });
+    case "operator account required":
+      return NextResponse.json({ error: "operator_account_required" }, { status: 403 });
+    case "account not found":
+      return NextResponse.json({ error: "account_not_found" }, { status: 404 });
+    case "location unavailable":
+      return NextResponse.json({ error: "location_unavailable" }, { status: 409 });
+    case "operator account changed":
+      return NextResponse.json({ error: "operator_account_changed" }, { status: 409 });
+    default:
+      return NextResponse.json({ error: "account_update_failed" }, { status: 500 });
+  }
+}
+
 export async function PATCH(request: NextRequest) {
   const access = await requireMaster();
   if ("error" in access)
     return NextResponse.json({ error: access.error }, { status: access.status });
 
-  const body = await request.json().catch(() => ({}));
+  const payload: unknown = await request.json().catch(() => null);
+  const body = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : {};
   const action = typeof body.action === "string" ? body.action : "";
+
+  if (action === "update_operator_profile") return updateOperatorProfile(access.session, body);
 
   if (action === "change_self_password") {
     const currentPassword =

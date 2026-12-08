@@ -1,89 +1,50 @@
-.wrap {
-  margin-top: 18px;
-  border-top: 1px solid #ddd;
-  padding-top: 18px;
-}
-.wrap > div:first-child span {
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  font-weight: 800;
-  color: #666;
-}
-.wrap h3 {
-  margin: 5px 0;
-  font:
-    500 22px Georgia,
-    serif;
-}
-.wrap p {
-  margin: 0;
-  color: #666;
-  font-size: 12px;
-}
-.secondary,
-.primary {
-  margin-top: 12px;
-  border: 1px solid #111;
-  background: #fff;
-  color: #111;
-  padding: 9px 12px;
-  font-size: 12px;
-  font-weight: 750;
-  cursor: pointer;
-}
-.primary {
-  background: #111;
-  color: #fff;
-}
-.secondary:disabled,
-.primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 .form {
-  margin-top: 14px;
-  max-width: 620px;
-  border: 1px solid #111;
-  padding: 16px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  justify-items: start;
   gap: 12px;
-  background: #fff;
+  width: min(100%, 420px);
+  min-width: 0;
 }
-.form label {
-  display: grid;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 700;
-}
+
+.form label { display: grid; gap: 4px; width: 100%; font-weight: 750; }
+
 .form input,
 .form select {
-  border: 1px solid #ccc;
-  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
   background: #fff;
-  color: #111;
+  color: var(--ink);
   font: inherit;
 }
-.form p,
-.form .primary {
-  grid-column: 1/-1;
+
+.form p { margin: 0; color: var(--muted); font-size: .875rem; }
+.advanced { width: 100%; }
+.advanced summary { align-content: center; min-height: 48px; font-size: .875rem; font-weight: 750; cursor: pointer; }
+
+.primary {
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--ink);
+  border-radius: 10px;
+  background: var(--brand);
+  color: var(--ink);
+  font-size: .875rem;
+  font-weight: 750;
 }
-.error,
-.success {
-  margin-top: 12px;
-  padding: 11px;
-  border: 1px solid #111;
-  font-size: 12px;
+
+.form .error {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #c49985;
+  border-radius: 10px;
+  background: #fff0eb;
+  color: #76281b;
 }
-.success {
-  background: #eee;
-}
-@media (max-width: 600px) {
-  .form {
-    grid-template-columns: 1fr;
-  }
-  .form p,
-  .form .primary {
-    grid-column: auto;
-  }
+
+@media (hover: hover) {
+  .primary:hover:not(:disabled) { background: var(--brand2); }
 }

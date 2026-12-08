@@ -61,6 +61,20 @@
   padding: 14px;
 }
 
+.back {
+  justify-self: start;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--green);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 700;
+}
+.back:focus-visible { outline: 2px solid var(--green); }
+
 .editorHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .editorHead > small { font-size: .8125rem; font-weight: 700; }
 .field { display: grid; gap: 4px; font-weight: 700; }
@@ -112,6 +126,7 @@
 .loadError > p { margin: 0 0 6px; }
 
 @media (hover: hover) {
+  .back:hover:not(:disabled),
   .row:hover:not(:disabled),
   .secondary:hover:not(:disabled) { background: var(--bg); }
   .save:hover:not(:disabled) { background: var(--brand2); }

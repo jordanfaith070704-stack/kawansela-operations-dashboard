@@ -8,7 +8,14 @@ import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-home.module.css";
 
 type View = "Produksi" | "Stok" | "Resep" | "Tutup Hari";
-type StockSection = "drinks" | "supplies";
+export type StockSection = "drinks" | "supplies";
+type OperatorOperationsNavigation = {
+  stockSection: StockSection;
+  recipeId?: string;
+  openStockSection: (section: StockSection) => void;
+  openRecipe: (recipeId: string) => void;
+  openView: (view: View) => void;
+};
 type StockUnit = "L" | null;
 type InventoryStockOptions = {
   operator_stock_tracked: boolean;
@@ -141,13 +148,14 @@ async function readPreparedBatches(db: ReturnType<typeof createClient>, location
 export function OperatorOperations({
   view,
   locationId,
-  onNavigate,
+  navigation,
 }: {
   view: View;
   locationId: string;
-  onNavigate?: (view: View) => void;
+  navigation?: OperatorOperationsNavigation;
 }) {
-  const [stockSection, setStockSection] = useState<StockSection>("drinks");
+  const [localStockSection, setLocalStockSection] = useState<StockSection>("drinks");
+  const [manageBatchesExpanded, setManageBatchesExpanded] = useState(false);
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -169,7 +177,11 @@ export function OperatorOperations({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
-  const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
+  const [localRecipeId, setLocalRecipeId] = useState<string | null>(null);
+  const stockSection = navigation?.stockSection ?? localStockSection;
+  const openStockSection = navigation?.openStockSection ?? setLocalStockSection;
+  const selectedRecipeId = navigation ? navigation.recipeId : localRecipeId;
+  const openRecipe = navigation?.openRecipe ?? setLocalRecipeId;
   const showDrinkStock = view === "Produksi" || view === "Stok";
   useEffect(() => {
     if (!showDrinkStock) return;
@@ -371,11 +383,10 @@ export function OperatorOperations({
       ) : null}
     </OperatorDrinkStock>
   );
-  const recipesButton = onNavigate ? (
-    <button className={styles.taskButton} type="button" onClick={() => {
-      setSelectedRecipeId(null);
-      onNavigate("Resep");
-    }}>Lihat resep</button>
+  const recipesButton = navigation ? (
+    <button className={styles.taskButton} type="button" onClick={() => navigation.openView("Resep")}>
+      Lihat resep
+    </button>
   ) : null;
   const productionMovements = batchAudits
     .flatMap<ProductionMovement>((audit) => {
@@ -498,17 +509,22 @@ export function OperatorOperations({
       <div className={styles.wrap}>
         <time className={styles.homeSecondaryNote} dateTime={todayInJakarta()}>{stockDate.format(now)}</time>
         <nav className={styles.taskTabs} aria-label="Jenis stok">
-          <button type="button" aria-pressed={stockSection === "drinks"} onClick={() => setStockSection("drinks")}>
+          <button type="button" aria-pressed={stockSection === "drinks"} onClick={() => openStockSection("drinks")}>
             Minuman
           </button>
-          <button type="button" aria-pressed={stockSection === "supplies"} onClick={() => setStockSection("supplies")}>
+          <button type="button" aria-pressed={stockSection === "supplies"} onClick={() => openStockSection("supplies")}>
             Bahan &amp; kemasan
           </button>
         </nav>
         {stockSection === "drinks" ? (
           <>
             {productionStock}
-            <details className={styles.homeDetails} key="manage-batches">
+            <details
+              className={styles.homeDetails}
+              key="manage-batches"
+              open={manageBatchesExpanded}
+              onToggle={(event) => setManageBatchesExpanded(event.currentTarget.open)}
+            >
               <summary>
                 <span>Kelola batch</span>
                 {expiredCount > 0 ? <small>{quantity.format(expiredCount)} kedaluwarsa</small> : null}
@@ -532,9 +548,9 @@ export function OperatorOperations({
                   ]}
                   onCommitted={refresh}
                 />
-                {onNavigate ? (
+                {navigation ? (
                   <p className={styles.homeSecondaryNote}>
-                    <button className={styles.taskButton} type="button" onClick={() => onNavigate("Produksi")}>
+                    <button className={styles.taskButton} type="button" onClick={() => navigation.openView("Produksi")}>
                       Produksi dan riwayat
                     </button>
                   </p>
@@ -597,14 +613,18 @@ export function OperatorOperations({
     const recipe = recipes.find((item) => item.id === selectedRecipeId);
     const version = recipe?.recipe_versions.find((item) => item.version === recipe.active_version);
     if (recipe && version) return <div className={styles.wrap}><article className={styles.recipeDetail}>
-      <button type="button" className={styles.backButton} onClick={() => setSelectedRecipeId(null)}>Semua resep</button>
+      {!navigation ? (
+        <button type="button" className={styles.backButton} onClick={() => setLocalRecipeId(null)}>
+          Kembali ke daftar resep
+        </button>
+      ) : null}
       <header className={styles.recipeHero}><div><span>RESEP AKTIF · V{version.version}</span><h2>{recipe.name}</h2><p>{version.note && version.note !== "New Recipe" ? version.note : "Standar produksi dari Kawansela Master."}</p></div><b>AKTIF</b></header>
       <div className={styles.recipeMetrics}><div><span>Hasil batch</span><strong>{quantity.format(version.batch_ml)} mL</strong></div><div><span>Porsi</span><strong>{quantity.format(version.serving_ml)} mL</strong></div><div><span>Estimasi hasil</span><strong>{Math.floor(version.batch_ml / version.serving_ml)} cup</strong></div><div><span>Gunakan ≤</span><strong>{version.carry_days} hari</strong></div></div>
       <section className={styles.recipeSection}><div><span>01 · SIAPKAN</span><h3>Bahan</h3></div><div className={styles.ingredientList}>{version.recipe_version_lines.map((line,index)=><div key={`${line.inventory_items?.name}-${index}`}><span>{line.quantity} {line.inventory_items?.unit}</span><strong>{line.inventory_items?.name ?? "Bahan"}</strong></div>)}</div></section>
       <section className={styles.recipeSection}><div><span>02 · KERJAKAN</span><h3>Urutan produksi</h3></div><ol className={styles.workSteps}><li>Siapkan wadah produksi bersih.</li><li>Ukur bahan mengikuti daftar di atas.</li><li>Campurkan sesuai standar produk.</li><li>Buka menu <strong>Produksi</strong> untuk mencatat batch yang dibuat.</li></ol></section>
       <footer className={styles.recipeCallout}>Operator hanya menjalankan resep ini. Perubahan nama, bahan, atau versi dilakukan oleh Master.</footer>
     </article></div>;
-    return <div className={styles.wrap}>{onNavigate ? <button className={styles.taskButton} type="button" onClick={() => onNavigate("Stok")}>Kembali ke stok</button> : null}<article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>setSelectedRecipeId(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk gerobakmu.</div>:null}</article></div>;
+    return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk gerobakmu.</div>:null}</article></div>;
   }
   const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
   const savedCashDay = cashDay?.day_id && cashDay.opening_cash !== null ? {

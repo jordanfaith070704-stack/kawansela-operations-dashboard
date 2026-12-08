@@ -38,9 +38,11 @@ const writeErrors: Record<string, string> = {
 export function OperatorMenuPrices({
   locationId,
   onPriceSaved,
+  onEditingChange,
 }: {
   locationId: string;
   onPriceSaved?: () => void;
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const [rows, setRows] = useState<PriceRow[] | null>(null);
   const [readError, setReadError] = useState(false);
@@ -88,6 +90,13 @@ export function OperatorMenuPrices({
   }, [load]);
 
   const editId = edit?.id;
+  const isEditing = editId !== undefined;
+  useEffect(() => {
+    if (!isEditing) return;
+    onEditingChange?.(true);
+    return () => onEditingChange?.(false);
+  }, [isEditing, onEditingChange]);
+
   useEffect(() => {
     if (editId) {
       inputRef.current?.focus();
@@ -113,6 +122,12 @@ export function OperatorMenuPrices({
     returnFocusId.current = id;
     setEdit(null);
     setInputError(false);
+  }
+
+  function returnToList(id: string) {
+    if (saving.current) return;
+    closeEditor(id);
+    setFeedback(null);
   }
 
   async function savePrice(event: FormEvent<HTMLFormElement>) {
@@ -200,8 +215,12 @@ export function OperatorMenuPrices({
               {edit?.id === row.id ? (
                 <form className={styles.editor} onSubmit={(event) => void savePrice(event)} aria-busy={pending}
                   noValidate onKeyDown={(event) => {
-                    if (event.key === "Escape" && !pending) closeEditor(row.id);
+                    if (event.key === "Escape") returnToList(row.id);
                   }}>
+                  <button type="button" className={styles.back} disabled={pending}
+                    onClick={() => returnToList(row.id)}>
+                    <span aria-hidden="true">←</span> Kembali ke daftar harga
+                  </button>
                   <div className={styles.editorHead}>
                     <strong>{row.name}</strong>
                     <small>Saat ini {rupiah.format(edit.expected)}</small>
@@ -228,8 +247,6 @@ export function OperatorMenuPrices({
                   {status}
 
                   <div className={styles.actions}>
-                    <button type="button" className={styles.secondary} disabled={pending}
-                      onClick={() => { closeEditor(row.id); setFeedback(null); }}>Batal</button>
                     <button type="submit" className={styles.save}
                       disabled={pending || parsePrice(edit.value) === edit.expected}>
                       {pending ? "Menyimpan…" : "Simpan"}

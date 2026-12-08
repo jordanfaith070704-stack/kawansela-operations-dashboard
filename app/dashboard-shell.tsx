@@ -10,7 +10,7 @@ import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator
 import { OperatorRegisterScreen } from "./operator-register-screen";
 import { MasterOverview } from "./master-overview";
 import { SalesView } from "./sales-view";
-import { OperatorOperations } from "./operator-operations";
+import { OperatorOperations, type StockSection } from "./operator-operations";
 import { MasterCatalog } from "./master-catalog";
 import { MasterReports } from "./master-reports";
 import { AccountSettings } from "./account-settings";
@@ -24,65 +24,37 @@ type Props = {
   locationName: string;
   locationMeta: string;
 };
-type Section = {
-  kicker: string;
-  title: string;
-  description: string;
-  metrics: [string, string, string][];
+type DashboardSubview = {
+  stockSection?: StockSection;
+  recipeId?: string;
+  masterCatalog?: "items";
+  masterLocationId?: string;
 };
-const masterNav = [
-  "Ringkasan",
-  "Lokasi",
-  "Resep Master",
-  "Laporan & Audit",
-  "Pengaturan Akun",
-];
-const master: Record<string, Section> = {
-  Ringkasan: {
-    kicker: "RINGKASAN JARINGAN",
-    title: "Pantau lokasi dan pengecualian.",
-    description: "Lihat status lokasi, stok, dan hal yang perlu ditindaklanjuti.",
-    metrics: [
-      ["Lokasi aktif", "Memuat data", "Data lokasi dari database"],
-      ["Rekonsiliasi hari ini", "Memuat data", "Setelah operasional dimulai"],
-    ],
-  },
-  Lokasi: {
-    kicker: "PENGATURAN LOKASI",
-    title: "Kelola lokasi dan akses operator.",
-    description: "Tambahkan gerobak dan atur akses operator di setiap lokasi.",
-    metrics: [],
-  },
-  "Resep Master": {
-    kicker: "STANDAR RESEP",
-    title: "Versi resep dan riwayat batch.",
-    description:
-      "Versi yang diterbitkan berlaku untuk produksi berikutnya. Batch dan COGS sebelumnya tidak berubah.",
-    metrics: [
-      ["Resep aktif", "Belum ada resep", "Tambahkan produk dan versi pertama"],
-      ["Versi draf", "Belum ada draf", "Hanya Master yang dapat menerbitkan"],
-      ["Riwayat", "Belum ada perubahan", "Setiap penerbitan diaudit"],
-    ],
-  },
-  "Laporan & Audit": {
-    kicker: "LAPORAN & AUDIT",
-    title: "Laporan yang dapat ditelusuri.",
-    description:
-      "Tinjau penjualan, FIFO, waste, stok opname, QRIS, dan perubahan penting untuk setiap lokasi.",
-    metrics: [
-      ["Aktivitas", "Belum ada data", "Tindakan penting dicatat"],
-      ["Margin", "Belum ada data", "Dari penjualan dan COGS"],
-      ["Ekspor", "Belum ada data", "Tersedia setelah transaksi masuk"],
-    ],
-  },
-  "Pengaturan Akun": {
-    kicker: "PENGATURAN AKUN",
-    title: "Kelola akses dengan aman.",
-    description:
-      "Ubah password Master, buat akun operator, dan pulihkan akses tanpa membuka konfigurasi backend.",
-    metrics: [],
-  },
+type DashboardRoute = DashboardSubview & { view: string; parent?: DashboardRoute };
+
+function backDestination(route: DashboardRoute) {
+  if (route.view === "Stok") return route.stockSection === "supplies" ? "Bahan & kemasan" : "Stok minuman";
+  if (route.view === "Hari Ini") return "Beranda";
+  if (route.view === "Resep") return "daftar resep";
+  if (route.view === "Penjualan") return "Laporan penjualan";
+  return route.view;
+}
+
+function rootView(route: DashboardRoute): string {
+  return route.parent ? rootView(route.parent) : route.view;
+}
+
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+const masterSections = {
+  Ringkasan: "RINGKASAN JARINGAN",
+  Lokasi: "PENGATURAN LOKASI",
+  Katalog: "RESEP, BAHAN & KEMASAN",
+  "Laporan & Audit": "LAPORAN & AUDIT",
+  "Pengaturan Akun": "PENGATURAN AKUN",
 };
+const masterNav = Object.keys(masterSections);
 
 export function DashboardShell({
   master: isMaster,
@@ -93,21 +65,45 @@ export function DashboardShell({
   locationMeta,
 }: Props) {
   const router = useRouter();
-  const [active, setActive] = useState(isMaster ? masterNav[0] : "Kasir");
-  const [selectedMasterLocationId, setSelectedMasterLocationId] = useState<string | null>(null);
+  const [route, setRoute] = useState<DashboardRoute>({ view: isMaster ? masterNav[0] : "Kasir" });
+  const { view: active, parent, recipeId, stockSection = "drinks" } = route;
+  const [editingPrice, setEditingPrice] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const previousActive = useRef(active);
-  const current = master[active];
-  const pageTitle = !isMaster && active === "Penjualan" ? "Laporan penjualan" : active;
+  const previousRoute = useRef(route);
+  const pageTitle = active === "Penjualan" ? "Laporan penjualan"
+    : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
+  const backLabel = parent && !(active === "Harga jual" && editingPrice) ? backDestination(parent) : null;
+
   const navigate = useCallback((view: string) => {
-    setActive(view);
-    window.scrollTo({ top: 0, behavior: "instant" });
+    setRoute({ view });
+    scrollToTop();
   }, []);
+  const openChild = useCallback((view: string, subview?: DashboardSubview) => {
+    setRoute((previous) => ({ ...subview, view, parent: previous }));
+    scrollToTop();
+  }, []);
+  const goBack = useCallback(() => {
+    setRoute((currentRoute) => currentRoute.parent ?? currentRoute);
+    scrollToTop();
+  }, []);
+
+  function changeStockSection(section: StockSection) {
+    if (stockSection === section) return;
+    if (section === "supplies") {
+      openChild("Stok", { stockSection: "supplies" });
+    } else if (parent?.view === "Stok") {
+      goBack();
+    } else {
+      setRoute((currentRoute) => ({ ...currentRoute, stockSection: "drinks" }));
+      scrollToTop();
+    }
+  }
+
   useEffect(() => {
     document.title = `${pageTitle} · Kawansela Operations`;
-    if (previousActive.current !== active) headingRef.current?.focus({ preventScroll: true });
-    previousActive.current = active;
-  }, [active, pageTitle]);
+    if (previousRoute.current !== route) headingRef.current?.focus({ preventScroll: true });
+    previousRoute.current = route;
+  }, [route, pageTitle]);
 
   async function signOut() {
     await createClient().auth.signOut();
@@ -143,7 +139,7 @@ export function DashboardShell({
       </header>
       {isMaster ? (
         <div className={styles.context} aria-label="Konteks halaman">
-          <span className="active">{current.kicker}</span>
+          <span className="active">{masterSections[active as keyof typeof masterSections]}</span>
           <span>{locationMeta}</span>
         </div>
       ) : null}
@@ -163,36 +159,51 @@ export function DashboardShell({
       <main className={styles.main}>
         <div className={styles.pageBar}>
           <div>
+            {!isMaster && backLabel ? (
+              <button className={styles.operatorBack} type="button" onClick={goBack}>
+                <span aria-hidden="true">←</span>
+                Kembali ke {backLabel}
+              </button>
+            ) : null}
             {isMaster && <div className={styles.kicker}>KAWANSELA MASTER</div>}
             <h1 ref={headingRef} tabIndex={-1} className={styles.title}>{pageTitle}</h1>
           </div>
         </div>
         {!isMaster && locationId ? (
           <div hidden={active !== "Kasir"}>
-            <OperatorRegisterScreen locationId={locationId} operatorId={operatorId} timeZone={locationTimeZone} active={active === "Kasir"} />
+            <OperatorRegisterScreen
+              locationId={locationId}
+              operatorId={operatorId}
+              timeZone={locationTimeZone}
+              active={active === "Kasir"}
+              onOpenPackaging={() => openChild("Stok", { stockSection: "supplies" })}
+            />
           </div>
         ) : null}
         {isMaster && active === "Ringkasan" ? (
-          <MasterOverview />
-        ) : isMaster && active === "Resep Master" ? (
-          <MasterCatalog initialTab="recipes" />
+          <MasterOverview
+            onOpenAccounts={() => openChild("Pengaturan Akun")}
+            onOpenInventory={() => openChild("Katalog", { masterCatalog: "items" })}
+          />
+        ) : isMaster && active === "Katalog" ? (
+          <MasterCatalog key={route.masterCatalog ?? "recipes"} initialTab={route.masterCatalog ?? "recipes"} onBack={parent ? goBack : undefined} />
         ) : isMaster && active === "Laporan & Audit" ? (
-          <MasterReports onOpenCart={(selectedLocationId) => {
-            setSelectedMasterLocationId(selectedLocationId);
-            setActive("Lokasi");
-          }} />
+          <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
+        ) : isMaster && active === "Lokasi" ? (
+          <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId}
+            onBack={parent ? goBack : undefined} backLabel={parent?.view} />
         ) : isMaster && active === "Pengaturan Akun" ? (
-          <AccountSettings />
+          <AccountSettings onBack={parent ? goBack : undefined} onManageLocations={() => openChild("Lokasi")} />
         ) : !isMaster && !locationId ? (
           <section className={styles.empty}>
             Hubungi Kawansela Master untuk mengatur lokasi akun ini.
           </section>
         ) : !isMaster && active === "Kasir" ? null : !isMaster && active === "Pengaturan" ? (
-          <OperatorRegisterSettings onNavigate={navigate} onSignOut={signOut} />
+          <OperatorRegisterSettings onNavigate={openChild} onSignOut={signOut} />
         ) : !isMaster && active === "Harga jual" && locationId ? (
-          <OperatorMenuPrices locationId={locationId} />
+          <OperatorMenuPrices locationId={locationId} onEditingChange={setEditingPrice} />
         ) : !isMaster && active === "Hari Ini" && locationId ? (
-          <OperatorHome locationId={locationId} onNavigate={navigate} />
+          <OperatorHome locationId={locationId} onNavigate={openChild} />
         ) : !isMaster && active === "Penjualan" && locationId ? (
           <SalesView locationId={locationId} />
         ) : !isMaster &&
@@ -201,41 +212,19 @@ export function DashboardShell({
           <OperatorOperations
             view={active as "Produksi" | "Stok" | "Resep" | "Tutup Hari"}
             locationId={locationId}
-            onNavigate={navigate}
+            navigation={{
+              stockSection,
+              recipeId,
+              openStockSection: changeStockSection,
+              openRecipe: (id) => openChild("Resep", { recipeId: id }),
+              openView: openChild,
+            }}
           />
-        ) : (
-          <>
-            <section className={styles.lead}>
-              <div className={styles.kicker}>{current.kicker}</div>
-              <h2>{current.title}</h2>
-              <p>{current.description}</p>
-            </section>
-            {isMaster && active === "Lokasi" ? (
-              <LocationWizard initialLocationId={selectedMasterLocationId} />
-            ) : (
-              <>
-                {current.metrics.length ? (
-                  <section className={styles.grid}>
-                    {current.metrics.map(([label, value, note]) => (
-                      <article className={styles.panel} key={label}>
-                        <div className={styles.panelLabel}>{label}</div>
-                        <div className={styles.panelValue}>{value}</div>
-                        <div className={styles.panelNote}>{note}</div>
-                      </article>
-                    ))}
-                  </section>
-                ) : null}
-                <section className={styles.empty}>
-                  Belum ada data operasional untuk halaman ini. Data akan muncul
-                  setelah lokasi, standar, atau integrasi yang relevan
-                  dikonfigurasi.
-                </section>
-              </>
-            )}
-          </>
-        )}
+        ) : null}
       </main>
-      {!isMaster && locationId ? <OperatorRegisterNavigation active={active} onNavigate={navigate} /> : null}
+      {!isMaster && locationId ? (
+        <OperatorRegisterNavigation active={active} parentTab={parent ? rootView(route) : undefined} onNavigate={navigate} />
+      ) : null}
     </div>
   );
 }

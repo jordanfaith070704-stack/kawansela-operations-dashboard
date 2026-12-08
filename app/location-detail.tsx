@@ -44,10 +44,12 @@ const money = new Intl.NumberFormat("id-ID", {
 export function LocationDetail({
   location,
   onBack,
+  backLabel,
   onArchived,
 }: {
   location: Location;
   onBack: () => void;
+  backLabel?: string;
   onArchived: () => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -206,7 +208,7 @@ export function LocationDetail({
     <div className={styles.wrap}>
       <section className={styles.heading}>
         <button type="button" onClick={onBack} className={styles.back}>
-          ← Semua lokasi
+          ← Kembali ke {backLabel ?? "daftar lokasi"}
         </button>
         <div className={styles.titleRow}>
           <div>

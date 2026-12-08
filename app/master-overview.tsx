@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import styles from "./operator-home.module.css";
+
+import overview from "./master-overview.module.css";
 
 type Location = {
   id: string;
@@ -18,28 +20,32 @@ const rupiah = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
 
-export function MasterOverview() {
+export function MasterOverview({ onOpenAccounts, onOpenInventory }: {
+  onOpenAccounts: () => void;
+  onOpenInventory: () => void;
+}) {
   const [ready, setReady] = useState(false);
   const [sales, setSales] = useState({ cups: 0, revenue: 0 });
   const [locations, setLocations] = useState<Location[]>([]);
   const [error, setError] = useState("");
-  const load = useCallback(async (initial = false) => {
-      if (initial) setReady(false);
-      setError("");
+  const request = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError("");
+    try {
       const db = createClient();
       const [salesResult, locationsResult] = await Promise.all([
-        db.rpc("get_sales_rollup", { p_location_id: null, p_period: "day" }),
+        db.rpc("get_sales_rollup", { p_location_id: null, p_period: "day" }).abortSignal(controller.signal),
         db
           .from("locations")
           .select("id,code,name,city,is_active")
           .is("archived_at", null)
-          .order("code"),
+          .order("code").abortSignal(controller.signal),
       ]);
-      if (salesResult.error || locationsResult.error) {
-        setError("Ringkasan jaringan tidak dapat dimuat. Periksa koneksi lalu coba lagi.");
-        setReady(true);
-        return;
-      }
+      if (controller.signal.aborted) return;
+      if (salesResult.error || locationsResult.error) throw salesResult.error ?? locationsResult.error;
       const saleRows = (salesResult.data ?? []) as SalesRollup[];
       const locationRows = locationsResult.data;
       setSales(
@@ -53,9 +59,16 @@ export function MasterOverview() {
       );
       setLocations(locationRows ?? []);
       setReady(true);
+    } catch {
+      if (!controller.signal.aborted) {
+        setError("Ringkasan jaringan belum bisa diperbarui.");
+      }
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
   }, []);
   useEffect(() => {
-    void load(true);
+    void load();
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
     }, 15_000);
@@ -64,6 +77,8 @@ export function MasterOverview() {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      request.current?.abort();
+      request.current = null;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -71,13 +86,17 @@ export function MasterOverview() {
   const active = locations.filter((location) => location.is_active).length;
   return (
     <div className={styles.wrap}>
+      <nav className={overview.shortcuts} aria-label="Pintasan Master">
+        <button type="button" onClick={onOpenAccounts}>Kelola akun <span aria-hidden="true">→</span></button>
+        <button type="button" onClick={onOpenInventory}>Bahan &amp; kemasan <span aria-hidden="true">→</span></button>
+      </nav>
       {error ? (
         <section className={styles.error} role="alert">
-          <span>{error}</span>
+          <span>{error}{ready ? " Menampilkan data terakhir." : ""}</span>
           <button
             className={styles.retry}
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => void load()}
           >
             Coba lagi
           </button>
@@ -87,18 +106,16 @@ export function MasterOverview() {
         <article className={styles.number}>
           <span>OMZET JARINGAN HARI INI</span>
           <strong>{ready ? rupiah.format(sales.revenue) : "—"}</strong>
-          <small>Transaksi valid</small>
         </article>
         <article className={styles.number}>
-          <span>CUP HARI INI</span>
+          <span>GELAS TERJUAL HARI INI</span>
           <strong>{ready ? sales.cups : "—"}</strong>
-          <small>Penjualan yang diproses</small>
         </article>
         <article className={styles.number}>
           <span>LOKASI AKTIF</span>
           <strong>{ready ? active : "—"}</strong>
           <small>
-            {ready ? `${locations.length} lokasi terdaftar` : "Memuat lokasi"}
+            {ready ? `${locations.length} lokasi terdaftar` : null}
           </small>
         </article>
       </section>
@@ -107,13 +124,10 @@ export function MasterOverview() {
           <div className={styles.panelHead}>
             <div>
               <h3>Status lokasi</h3>
-              <p>Status kasir di setiap lokasi.</p>
             </div>
           </div>
           {!ready ? (
-            <div className={styles.empty}>Memuat lokasi…</div>
-          ) : error ? (
-            <div className={styles.empty}>Ringkasan lokasi belum tersedia.</div>
+            <div className={styles.empty}>{error ? "Ringkasan lokasi belum tersedia." : "Memuat lokasi…"}</div>
           ) : locations.length ? (
             locations.map((location) => (
               <div className={styles.row} key={location.id}>

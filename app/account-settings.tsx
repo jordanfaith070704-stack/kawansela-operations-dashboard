@@ -1,143 +1,265 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { fetchJson } from "@/lib/fetch-json";
 import { LocationStaff } from "./location-staff";
 import styles from "./account-settings.module.css";
-import { fetchJson } from "@/lib/fetch-json";
 
 type Account = {
   id: string;
   userId: string;
   email: string;
   displayName: string;
-  role: "master" | "operator" | "location_manager";
+  storedDisplayName: string | null;
   locationId: string | null;
+  role: "master" | "operator" | "location_manager";
   location: { code: string; name: string } | null;
   lastSignInAt: string | null;
   mustChangePassword: boolean;
 };
-type Location = { id: string; code: string; name: string };
-type Message = { tone: "success" | "error"; text: string } | null;
+type Location = { id: string; code: string; name: string; is_active: boolean };
+type View =
+  | { kind: "list" }
+  | { kind: "add" }
+  | { kind: "master" }
+  | { kind: "operator" | "reset" | "edit"; accountId: string };
+type Message = { tone: "success" | "error"; text: string };
 
-export function AccountSettings() {
+const signInDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
+
+function accountLocation(account: Account) {
+  return account.location ? `${account.location.name} · ${account.location.code}` : "Tanpa lokasi";
+}
+
+function accountRole(account: Account) {
+  return account.role === "location_manager" ? "Penanggung jawab lokasi" : "Operator";
+}
+
+function lastSignIn(account: Account) {
+  const date = Date.parse(account.lastSignInAt ?? "");
+  return Number.isFinite(date) ? signInDate.format(date) : "Belum pernah masuk";
+}
+
+function BackButton({ onClick, children, disabled }: {
+  onClick: () => void;
+  children: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button type="button" className={styles.back} onClick={onClick} disabled={disabled}>
+      <span aria-hidden="true">←</span> {children}
+    </button>
+  );
+}
+
+export function AccountSettings({ onBack, onManageLocations }: {
+  onBack?: () => void;
+  onManageLocations?: () => void;
+} = {}) {
   const router = useRouter();
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [locations, setLocations] = useState<Location[]>([]);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [locations, setLocations] = useState<Location[] | null>(null);
   const [currentEmail, setCurrentEmail] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState({ accounts: false, locations: false });
   const [pending, setPending] = useState("");
-  const [message, setMessage] = useState<Message>(null);
-  const [resetUserId, setResetUserId] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [view, setView] = useState<View>({ kind: "list" });
   const [recoveryLink, setRecoveryLink] = useState("");
+  const [query, setQuery] = useState("");
+  const readVersion = useRef(0);
+  const writing = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousView = useRef("list");
 
   const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const db = createClient();
-      const [{ response: accountResponse, body }, locationResult] = await Promise.all([
-        fetchJson<{ accounts?: Account[]; currentEmail?: string }>("/api/admin/accounts", { cache: "no-store" }),
-        db.from("locations").select("id,code,name").is("archived_at", null).order("code"),
-      ]);
-      if (!accountResponse.ok || locationResult.error) throw new Error("load_failed");
-      setAccounts(body.accounts ?? []);
-      setCurrentEmail(body.currentEmail ?? "");
-      setLocations((locationResult.data ?? []) as Location[]);
-    } catch {
-      setMessage({ tone: "error", text: "Data akun belum dapat dimuat. Coba lagi." });
-    } finally {
-      setLoading(false);
+    const request = ++readVersion.current;
+    setLoadError({ accounts: false, locations: false });
+    const [accountsResult, locationsResult] = await Promise.allSettled([
+      fetchJson<{ accounts?: Account[]; currentEmail?: string }>("/api/admin/accounts", { cache: "no-store" }),
+      fetchJson<{ locations?: Location[] }>("/api/admin/locations", { cache: "no-store" }),
+    ]);
+    if (readVersion.current !== request) return;
+    const accountsFailed = accountsResult.status === "rejected" || !accountsResult.value.response.ok ||
+      !Array.isArray(accountsResult.value.body.accounts);
+    const locationsFailed = locationsResult.status === "rejected" || !locationsResult.value.response.ok ||
+      !Array.isArray(locationsResult.value.body.locations);
+    setLoadError({ accounts: accountsFailed, locations: locationsFailed });
+    if (!accountsFailed && accountsResult.status === "fulfilled") {
+      setAccounts(accountsResult.value.body.accounts ?? []);
+      setCurrentEmail(accountsResult.value.body.currentEmail ?? "");
+    }
+    if (!locationsFailed && locationsResult.status === "fulfilled") {
+      setLocations((locationsResult.value.body.locations ?? []).filter((location) => location.is_active));
     }
   }, []);
 
   useEffect(() => {
     void load();
+    return () => { ++readVersion.current; };
   }, [load]);
+
+  useEffect(() => {
+    if (previousView.current !== view.kind) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      heading.current?.focus({ preventScroll: true });
+    }
+    previousView.current = view.kind;
+  }, [view.kind]);
+
+  function open(next: View) {
+    setMessage(null);
+    setRecoveryLink("");
+    setView(next);
+  }
+
+  function beginWrite(action: string) {
+    if (writing.current) return false;
+    writing.current = true;
+    setPending(action);
+    setMessage(null);
+    return true;
+  }
+
+  function finishWrite() {
+    writing.current = false;
+    setPending("");
+  }
 
   async function changeMasterPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setPending("master");
-    setMessage(null);
+    if (!beginWrite("master")) return;
     const form = new FormData(event.currentTarget);
     const currentPassword = String(form.get("currentPassword") ?? "");
     const newPassword = String(form.get("newPassword") ?? "");
     const confirmPassword = String(form.get("confirmPassword") ?? "");
     if (newPassword.length < 12 || newPassword !== confirmPassword) {
-      setMessage({
-        tone: "error",
-        text: "Kata sandi baru minimal 12 karakter dan kedua isian harus sama.",
-      });
-      setPending("");
+      setMessage({ tone: "error", text: "Kata sandi baru minimal 12 karakter dan kedua isian harus sama." });
+      finishWrite();
       return;
     }
+
     try {
-      const { response, body } = await fetchJson<{ error?: string }>("/api/admin/accounts", {
+      const { response, body } = await fetchJson<{ changed?: boolean; error?: string }>("/api/admin/accounts", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ action: "change_self_password", currentPassword, newPassword }),
       });
-      if (!response.ok) {
-        setMessage({ tone: "error", text: body.error === "current_password_incorrect" ? "Kata sandi saat ini tidak sesuai." : "Kata sandi belum dapat diubah. Coba lagi." });
+      if (!response.ok || body.changed !== true) {
+        setMessage({ tone: "error", text: body.error === "current_password_incorrect"
+          ? "Kata sandi saat ini tidak sesuai." : "Perubahan kata sandi belum terkonfirmasi." });
         return;
       }
-      await createClient().auth.signOut({ scope: "global" });
+      await createClient().auth.signOut({ scope: "global" }).catch(() => undefined);
       router.replace("/login?message=Kata%20sandi%20berhasil%20diubah.%20Silakan%20masuk%20kembali.");
       router.refresh();
     } catch {
-      setMessage({ tone: "error", text: "Koneksi terlalu lama. Kata sandi belum diubah." });
+      setMessage({ tone: "error", text: "Perubahan kata sandi belum terkonfirmasi." });
     } finally {
-      setPending("");
+      finishWrite();
     }
   }
 
-  async function setTemporaryPassword(event: FormEvent<HTMLFormElement>) {
+  async function setTemporaryPassword(event: FormEvent<HTMLFormElement>, account: Account) {
     event.preventDefault();
-    setPending(resetUserId);
-    setMessage(null);
-    const form = new FormData(event.currentTarget);
-    const temporaryPassword = String(form.get("temporaryPassword") ?? "");
+    if (!beginWrite("operator")) return;
+    const form = event.currentTarget;
+    const temporaryPassword = String(new FormData(form).get("temporaryPassword") ?? "");
     try {
-      const { response, body } = await fetchJson<{ error?: string }>("/api/admin/accounts", {
+      const { response, body } = await fetchJson<{ changed?: boolean; error?: string }>("/api/admin/accounts", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "set_temporary_password", userId: resetUserId, temporaryPassword }),
+        body: JSON.stringify({ action: "set_temporary_password", userId: account.userId, temporaryPassword }),
       });
-      if (!response.ok) {
-        setMessage({ tone: "error", text: body.error === "password_too_short" ? "Kata sandi sementara minimal 12 karakter." : "Kata sandi sementara belum dapat disimpan." });
+      if (!response.ok || body.changed !== true) {
+        setMessage({ tone: "error", text: body.error === "password_too_short"
+          ? "Kata sandi sementara minimal 12 karakter." : "Perubahan kata sandi belum terkonfirmasi." });
         return;
       }
-      event.currentTarget.reset();
-      setResetUserId("");
-      setMessage({ tone: "success", text: "Kata sandi sementara disimpan. Staf wajib menggantinya saat masuk berikutnya." });
-      await load();
+      form.reset();
+      setView({ kind: "operator", accountId: account.id });
+      setMessage({ tone: "success", text: "Kata sandi sementara tersimpan. Operator akan diminta menggantinya saat masuk." });
+      void load();
     } catch {
-      setMessage({ tone: "error", text: "Koneksi terlalu lama. Kata sandi belum diubah." });
+      setMessage({ tone: "error", text: "Perubahan kata sandi belum terkonfirmasi." });
     } finally {
-      setPending("");
+      finishWrite();
     }
   }
 
-  async function generateRecoveryLink(userId: string) {
-    setPending(`link-${userId}`);
-    setMessage(null);
+  async function editOperator(event: FormEvent<HTMLFormElement>, account: Account) {
+    event.preventDefault();
+    if (account.role !== "operator" || !beginWrite("edit")) return;
+    const form = new FormData(event.currentTarget);
+    const displayName = String(form.get("displayName") ?? "").trim();
+    const locationId = String(form.get("locationId") ?? "");
+    if (!displayName || displayName.length > 120 || !locationId) {
+      setMessage({ tone: "error", text: "Isi nama operator dan pilih lokasi gerobak." });
+      finishWrite();
+      return;
+    }
+
+    try {
+      const { response, body } = await fetchJson<{ changed?: boolean; error?: string }>("/api/admin/accounts", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "update_operator_profile",
+          userId: account.userId,
+          displayName,
+          locationId,
+          expectedDisplayName: account.storedDisplayName,
+          expectedLocationId: account.locationId,
+        }),
+      });
+      if (!response.ok || typeof body.changed !== "boolean") {
+        if (body.error === "location_unavailable" || body.error === "operator_account_changed") {
+          setView({ kind: "operator", accountId: account.id });
+          setMessage({ tone: "error", text: body.error === "operator_account_changed"
+            ? "Akun sudah berubah. Cek detail terbaru sebelum mengedit lagi."
+            : "Lokasi sudah tidak tersedia. Pilih lokasi aktif lain." });
+          void load();
+          return;
+        }
+        setMessage({ tone: "error", text: "Perubahan akun belum terkonfirmasi." });
+        return;
+      }
+
+      const location = locations?.find((item) => item.id === locationId);
+      setAccounts((previous) => previous?.map((item) => item.id === account.id
+        ? { ...item, displayName, storedDisplayName: displayName, locationId, location: location ?? null }
+        : item) ?? null);
+      setView({ kind: "operator", accountId: account.id });
+      setMessage({ tone: "success", text: body.changed ? "Perubahan akun operator tersimpan." : "Nama dan lokasi sudah sesuai." });
+      void load();
+    } catch {
+      setMessage({ tone: "error", text: "Perubahan akun belum terkonfirmasi. Periksa detail akun sebelum mencoba lagi." });
+    } finally {
+      finishWrite();
+    }
+  }
+
+  async function generateRecoveryLink(account: Account) {
+    if (!beginWrite("recovery")) return;
     setRecoveryLink("");
     try {
       const { response, body } = await fetchJson<{ recoveryLink?: string }>("/api/admin/accounts", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "generate_recovery_link", userId }),
+        body: JSON.stringify({ action: "generate_recovery_link", userId: account.userId }),
       });
       if (!response.ok || !body.recoveryLink) {
         setMessage({ tone: "error", text: "Tautan pemulihan belum dapat dibuat." });
         return;
       }
       setRecoveryLink(body.recoveryLink);
-      setMessage({ tone: "success", text: "Tautan pemulihan dibuat. Salin dan kirim melalui pesan pribadi." });
+      setMessage({ tone: "success", text: "Tautan pemulihan dibuat. Bagikan lewat pesan pribadi." });
     } catch {
-      setMessage({ tone: "error", text: "Koneksi terlalu lama. Tautan belum dibuat." });
+      setMessage({ tone: "error", text: "Pembuatan tautan belum terkonfirmasi." });
     } finally {
-      setPending("");
+      finishWrite();
     }
   }
 
@@ -146,152 +268,226 @@ export function AccountSettings() {
       await navigator.clipboard.writeText(recoveryLink);
       setMessage({ tone: "success", text: "Tautan pemulihan disalin." });
     } catch {
-      setMessage({ tone: "error", text: "Tautan belum tersalin. Pilih dan salin secara manual." });
+      setMessage({ tone: "error", text: "Pilih tautannya dan salin secara manual." });
     }
   }
 
+  const staff = accounts?.filter((account) => account.role !== "master") ?? [];
+  const term = staff.length >= 8 ? query.trim().toLocaleLowerCase("id-ID") : "";
+  const matchingStaff = staff.filter((account) =>
+    `${account.displayName} ${account.email} ${accountLocation(account)}`.toLocaleLowerCase("id-ID").includes(term));
+  const masterAccounts = accounts?.filter((account) => account.role === "master") ?? [];
+  const masterAccount = masterAccounts.find((account) => account.email === currentEmail) ?? masterAccounts[0];
+  const selected = "accountId" in view ? staff.find((account) => account.id === view.accountId) : undefined;
+  const status = message ? (
+    <p className={message.tone === "error" ? styles.error : styles.success}
+      role={message.tone === "error" ? "alert" : "status"}>{message.text}</p>
+  ) : null;
+  const recoveryResult = recoveryLink ? (
+    <div className={styles.recovery}>
+      <input value={recoveryLink} readOnly aria-label="Tautan pemulihan" />
+      <button type="button" className={styles.secondary} onClick={() => void copyRecoveryLink()}>Salin tautan</button>
+    </div>
+  ) : null;
+
   return (
     <div className={styles.wrap}>
-      {message ? (
-        <div
-          className={message.tone === "error" ? styles.error : styles.success}
-          role="status"
-        >
-          {message.text}
-        </div>
-      ) : null}
-
-      <section className={styles.grid}>
-        <article className={styles.panel}>
-          <span className={styles.eyebrow}>AKUN MASTER</span>
-          <h2>Keamanan akun</h2>
-          <p>
-            Ubah kata sandi langsung dari dashboard. Proses ini tidak mengirim
-            email dan tidak memakai kuota email Supabase.
-          </p>
-          <dl className={styles.identity}>
-            <div>
-              <dt>Email</dt>
-              <dd>{currentEmail || "Memuat…"}</dd>
-            </div>
-            <div>
-              <dt>Akses</dt>
-              <dd>Master · Seluruh jaringan</dd>
-            </div>
-          </dl>
-          <form className={styles.passwordForm} onSubmit={changeMasterPassword}>
-            <label>
-              Kata sandi saat ini
-              <input name="currentPassword" type="password" required autoComplete="current-password" />
-            </label>
-            <label>
-              Kata sandi baru
-              <input name="newPassword" type="password" minLength={12} required autoComplete="new-password" />
-            </label>
-            <label>
-              Ulangi kata sandi baru
-              <input name="confirmPassword" type="password" minLength={12} required autoComplete="new-password" />
-            </label>
-            <button type="submit" disabled={pending === "master"}>
-              {pending === "master" ? "Menyimpan…" : "Ubah kata sandi Master"}
-            </button>
-          </form>
-        </article>
-
-        <article className={styles.panel}>
-          <span className={styles.eyebrow}>PEMULIHAN AKUN</span>
-          <h2>Tanpa menunggu email</h2>
-          <p>
-            Buat tautan pemulihan sekali pakai lalu kirim melalui pesan pribadi.
-            Email otomatis memerlukan layanan email khusus.
-          </p>
-          {recoveryLink ? (
-            <div className={styles.linkBox}>
-              <input value={recoveryLink} readOnly aria-label="Tautan pemulihan" />
-              <button type="button" onClick={copyRecoveryLink}>Salin tautan</button>
-            </div>
-          ) : (
-            <div className={styles.note}>
-              Tautan hanya dibuat ketika tombol pemulihan pada akun dipilih.
-            </div>
-          )}
-        </article>
-      </section>
-
-      <section className={styles.accountsPanel}>
-        <header>
-          <div>
-            <span className={styles.eyebrow}>MANAJEMEN AKUN</span>
-            <h2>Master dan operator</h2>
-          </div>
-          <span>{loading ? "Memuat…" : `${accounts.length} akun`}</span>
-        </header>
-        <div className={styles.accountList}>
-          {accounts.map((account) => (
-            <article className={styles.accountRow} key={account.id}>
-              <div>
-                <strong>{account.displayName}</strong>
-                <span>{account.email}</span>
+      {view.kind === "list" ? (
+        <>
+          {onBack ? <BackButton onClick={onBack}>Kembali ke Ringkasan</BackButton> : null}
+          <section className={styles.panel} aria-labelledby="master-operators-title">
+            <header className={styles.panelHead}>
+              <h2 ref={heading} tabIndex={-1} id="master-operators-title">Daftar operator</h2>
+              <button type="button" className={styles.primary} onClick={() => open({ kind: "add" })}>Tambah operator</button>
+            </header>
+            {status}
+            {loadError.accounts ? (
+              <div className={styles.error} role="alert">
+                <p>Daftar operator belum bisa dimuat.</p>
+                <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
               </div>
-              <div className={styles.accountMeta}>
-                <strong>
-                  {account.role === "master"
-                    ? "MASTER"
-                    : account.location?.code ?? "TANPA LOKASI"}
-                </strong>
-                <span>
-                  {account.role === "location_manager"
-                    ? "Penanggung jawab lokasi"
-                    : account.role === "operator"
-                      ? "Operator"
-                      : "Akses seluruh jaringan"}
-                </span>
-              </div>
-              <div className={styles.actions}>
-                {account.role !== "master" ? (
-                  <button type="button" onClick={() => setResetUserId(account.userId)}>
-                    Atur kata sandi sementara
-                  </button>
+            ) : accounts === null ? <p role="status">Memuat operator…</p> : staff.length === 0 ? (
+              <p>Belum ada akun operator.</p>
+            ) : (
+              <>
+                {staff.length >= 8 ? (
+                  <input className={styles.search} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+                    aria-label="Cari operator" placeholder="Cari nama, email, atau gerobak" />
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => void generateRecoveryLink(account.userId)}
-                  disabled={pending === `link-${account.userId}`}
-                >
-                  {pending === `link-${account.userId}` ? "Membuat…" : "Buat tautan pemulihan"}
-                </button>
+                <ul className={styles.list}>
+                  {matchingStaff.map((account) => (
+                    <li key={account.id}>
+                      <button type="button" className={styles.accountRow}
+                        onClick={() => open({ kind: "operator", accountId: account.id })}>
+                        <span className={styles.accountName}>
+                          <strong>{account.displayName}</strong>
+                          <small>{account.email}</small>
+                        </span>
+                        <span className={styles.accountLocation}>
+                          <strong>{accountLocation(account)}</strong>
+                          <small>{accountRole(account)}</small>
+                        </span>
+                        <span className={styles.chevron} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!matchingStaff.length ? <p>Tidak ada operator yang cocok.</p> : null}
+              </>
+            )}
+          </section>
+          <button type="button" className={styles.optional} onClick={() => open({ kind: "master" })}>
+            Keamanan akun Master <span className={styles.chevron} aria-hidden="true" />
+          </button>
+        </>
+      ) : view.kind === "add" ? (
+        <>
+          <BackButton onClick={() => open({ kind: "list" })} disabled={creating}>Kembali ke daftar akun</BackButton>
+          <section className={styles.panel} aria-labelledby="master-add-title">
+            <h2 ref={heading} tabIndex={-1} id="master-add-title">Tambah operator</h2>
+            {loadError.locations ? (
+              <div className={styles.error} role="alert">
+                <p>Daftar lokasi belum bisa dimuat.</p>
+                <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
               </div>
-            </article>
-          ))}
-        </div>
-        {!loading && !accounts.length ? <p className={styles.note}>Belum ada akun.</p> : null}
-      </section>
-
-      {resetUserId ? (
-        <section className={styles.resetPanel}>
-          <div>
-            <span className={styles.eyebrow}>RESET OPERATOR</span>
-            <h2>Atur kata sandi sementara</h2>
-            <p>Staf akan diminta membuat kata sandi baru saat masuk berikutnya.</p>
-          </div>
-          <form onSubmit={setTemporaryPassword}>
-            <input
-              name="temporaryPassword"
-              type="password"
-              minLength={12}
-              placeholder="Minimal 12 karakter"
-              required
-              autoComplete="new-password"
-            />
-            <button type="submit" disabled={pending === resetUserId}>Simpan</button>
-            <button type="button" onClick={() => setResetUserId("")}>Batal</button>
-          </form>
-        </section>
-      ) : null}
-
-      <section className={styles.createPanel}>
-        <LocationStaff locations={locations} onCreated={load} />
-      </section>
+            ) : locations === null ? <p role="status">Memuat lokasi…</p> : locations.length === 0 ? (
+              <div className={styles.empty}>
+                <p>Buat lokasi terlebih dahulu untuk menambahkan operator.</p>
+                {onManageLocations ? (
+                  <button type="button" className={styles.secondary} onClick={onManageLocations}>Buka Lokasi</button>
+                ) : null}
+              </div>
+            ) : (
+              <LocationStaff locations={locations} onPendingChange={setCreating} onCreated={() => {
+                open({ kind: "list" });
+                setMessage({ tone: "success", text: "Akun operator berhasil dibuat." });
+                void load();
+              }} />
+            )}
+          </section>
+        </>
+      ) : view.kind === "master" ? (
+        <>
+          <BackButton onClick={() => open({ kind: "list" })} disabled={Boolean(pending)}>Kembali ke daftar akun</BackButton>
+          <section className={styles.panel} aria-labelledby="master-security-title">
+            <h2 ref={heading} tabIndex={-1} id="master-security-title">Keamanan akun Master</h2>
+            <p>{currentEmail}</p>
+            {status}
+            <form className={styles.form} onSubmit={changeMasterPassword}>
+              <label>Kata sandi saat ini
+                <input name="currentPassword" type="password" required autoComplete="current-password" />
+              </label>
+              <label>Kata sandi baru
+                <input name="newPassword" type="password" minLength={12} required autoComplete="new-password" />
+              </label>
+              <label>Ulangi kata sandi baru
+                <input name="confirmPassword" type="password" minLength={12} required autoComplete="new-password" />
+              </label>
+              <button type="submit" className={styles.primary} disabled={Boolean(pending)}>
+                {pending === "master" ? "Menyimpan…" : "Ubah kata sandi Master"}
+              </button>
+            </form>
+            {masterAccount ? (
+              <details className={styles.advanced}>
+                <summary>Pemulihan akun Master</summary>
+                <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                  onClick={() => void generateRecoveryLink(masterAccount)}>
+                  {pending === "recovery" ? "Membuat…" : "Buat tautan pemulihan"}
+                </button>
+                {recoveryResult}
+              </details>
+            ) : null}
+          </section>
+        </>
+      ) : selected ? (
+        <>
+          <BackButton disabled={Boolean(pending)} onClick={() => open(view.kind === "operator"
+            ? { kind: "list" } : { kind: "operator", accountId: selected.id })}>
+            {view.kind === "operator" ? "Kembali ke daftar akun" : "Kembali ke akun operator"}
+          </BackButton>
+          <section className={styles.panel} aria-labelledby="operator-detail-title">
+            <h2 ref={heading} tabIndex={-1} id="operator-detail-title">
+              {view.kind === "reset" ? "Atur kata sandi sementara"
+                : view.kind === "edit" ? "Edit akun operator" : selected.displayName}
+            </h2>
+            {view.kind === "edit" && selected.role === "operator" ? (
+              <>
+                <p>{selected.email}</p>
+                {status}
+                {loadError.locations ? (
+                  <div className={styles.error} role="alert">
+                    <p>Daftar lokasi belum bisa dimuat.</p>
+                    <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
+                  </div>
+                ) : locations === null ? <p role="status">Memuat lokasi…</p> : locations.length ? (
+                  <form className={styles.form} onSubmit={(event) => void editOperator(event, selected)}>
+                    <label>Nama operator
+                      <input name="displayName" maxLength={120} defaultValue={selected.storedDisplayName ?? ""} required />
+                    </label>
+                    <label>Lokasi gerobak
+                      <select name="locationId" required defaultValue={
+                        locations.some((location) => location.id === selected.locationId) ? selected.locationId ?? "" : ""
+                      }>
+                        <option value="" disabled>Pilih lokasi</option>
+                        {locations.map((location) => (
+                          <option key={location.id} value={location.id}>{location.name} · {location.code}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button type="submit" className={styles.primary} disabled={Boolean(pending)}>
+                      {pending === "edit" ? "Menyimpan…" : "Simpan perubahan"}
+                    </button>
+                  </form>
+                ) : <p>Belum ada lokasi gerobak yang aktif.</p>}
+              </>
+            ) : view.kind === "reset" ? (
+              <>
+                <p>{selected.displayName} · {selected.email}</p>
+                <p>Operator akan diminta mengganti kata sandi ini saat masuk berikutnya.</p>
+                {status}
+                <form className={styles.form} onSubmit={(event) => void setTemporaryPassword(event, selected)}>
+                  <label>Kata sandi sementara
+                    <input name="temporaryPassword" type="password" minLength={12} required
+                      autoComplete="new-password" placeholder="Minimal 12 karakter" />
+                  </label>
+                  <button type="submit" className={styles.primary} disabled={Boolean(pending)}>
+                    {pending ? "Menyimpan…" : "Simpan kata sandi"}
+                  </button>
+                </form>
+              </>
+            ) : (
+              <>
+                <dl className={styles.identity}>
+                  <div><dt>Email</dt><dd>{selected.email}</dd></div>
+                  <div><dt>Lokasi</dt><dd>{accountLocation(selected)}</dd></div>
+                  <div><dt>Peran</dt><dd>{accountRole(selected)}</dd></div>
+                  <div><dt>Terakhir masuk</dt><dd>{lastSignIn(selected)}</dd></div>
+                </dl>
+                {selected.mustChangePassword ? <p className={styles.passwordNotice}>Perlu mengganti kata sandi saat masuk.</p> : null}
+                {status}
+                <div className={styles.actions}>
+                  {selected.role === "operator" ? (
+                    <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                      onClick={() => open({ kind: "edit", accountId: selected.id })}>Edit akun</button>
+                  ) : null}
+                  <button type="button" className={styles.primary} disabled={Boolean(pending)}
+                    onClick={() => open({ kind: "reset", accountId: selected.id })}>Atur kata sandi sementara</button>
+                  <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                    onClick={() => void generateRecoveryLink(selected)}>
+                    {pending === "recovery" ? "Membuat…" : "Buat tautan pemulihan"}
+                  </button>
+                </div>
+                {recoveryResult}
+              </>
+            )}
+          </section>
+        </>
+      ) : (
+        <>
+          <BackButton onClick={() => open({ kind: "list" })}>Kembali ke daftar akun</BackButton>
+          <section className={styles.panel}><h2 ref={heading} tabIndex={-1}>Akun operator tidak tersedia.</h2></section>
+        </>
+      )}
     </div>
   );
 }
