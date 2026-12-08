@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { MasterCashReviews } from "./master-cash-reviews";
 import { SalesView } from "./sales-view";
 import { OperatorOperations } from "./operator-operations";
 import styles from "./location-detail.module.css";
+
+export type MasterCartSection = "Rekonsiliasi" | "Struk" | "Stok" | "Produksi" | "Tutup Hari";
 
 type Location = {
   id: string;
@@ -20,10 +23,11 @@ type InventoryRow = {
   quantity: number;
   par_level: number;
   lead_days: number;
+  sku: string;
   name: string;
   unit: string;
 };
-type CatalogItem = { id: string; name: string; unit: string };
+type CatalogItem = { id: string; sku: string; name: string; unit: string; operator_stock_unit: "L" | null };
 type Reconciliation = {
   business_date: string;
   expected_cash: number;
@@ -43,11 +47,15 @@ const money = new Intl.NumberFormat("id-ID", {
 
 export function LocationDetail({
   location,
+  initialSection,
+  closeDate,
   onBack,
   backLabel,
   onArchived,
 }: {
   location: Location;
+  initialSection?: MasterCartSection;
+  closeDate?: string;
   onBack: () => void;
   backLabel?: string;
   onArchived: () => void;
@@ -55,18 +63,24 @@ export function LocationDetail({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [inventory, setInventory] = useState<InventoryRow[]>([]);
-  const [batch, setBatch] = useState({ count: 0, remainingMl: 0 });
+  const [batch, setBatch] = useState({ count: 0, portions: 0 });
   const [qris, setQris] = useState<{ provider: string; reference: string | null } | null>(null);
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [leadDrafts, setLeadDrafts] = useState<Record<string, number>>({});
   const [savingLead, setSavingLead] = useState("");
   const [actionMessage, setActionMessage] = useState("");
   const [archiving, setArchiving] = useState(false);
-  const [operationsView, setOperationsView] = useState<"Produksi" | "Stok" | "Tutup Hari">("Stok");
+  const [sectionStack, setSectionStack] = useState<(MasterCartSection | null)[]>([initialSection ?? null]);
+  const section = sectionStack[sectionStack.length - 1];
+  const [receiptDate, setReceiptDate] = useState<string>();
+  const [reviewDate, setReviewDate] = useState(closeDate);
+  const openSection = (next: MasterCartSection, date?: string) => {
+    if (next === "Struk") setReceiptDate(date);
+    setSectionStack((stack) => [...stack, next]);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
     const db = createClient();
     const [inventoryResult, catalogResult, batchResult, paymentResult, closeResult] =
       await Promise.all([
@@ -74,15 +88,8 @@ export function LocationDetail({
           .from("location_inventory")
           .select("item_id,quantity,par_level,lead_days")
           .eq("location_id", location.id),
-        db.from("inventory_items").select("id,name,unit").order("name"),
-        db
-          .from("production_batches")
-          .select("remaining_ml")
-          .eq("location_id", location.id)
-          .eq("status", "open")
-          .gt("remaining_ml", 0)
-          .lte("produced_at", new Date().toISOString())
-          .gt("use_by", new Date().toISOString()),
+        db.from("inventory_items").select("id,sku,name,unit,operator_stock_unit").eq("operator_stock_tracked", true).order("name"),
+        db.rpc("get_operator_drink_stock", { p_location_id: location.id }),
         db
           .from("payment_profiles")
           .select("provider,static_qris_reference")
@@ -103,6 +110,7 @@ export function LocationDetail({
     if (firstError) {
       setError("Ringkasan cart belum dapat dimuat. Coba muat ulang.");
     } else {
+      setError("");
       const locationRows = inventoryResult.data ?? [];
       const catalogRows = (catalogResult.data ?? []) as CatalogItem[];
       const combined = catalogRows.map((item) => {
@@ -110,21 +118,18 @@ export function LocationDetail({
         return {
           item_id: item.id,
           name: item.name,
-          unit: item.unit,
-          quantity: Number(stored?.quantity ?? 0),
-          par_level: Number(stored?.par_level ?? 0),
+          sku: item.sku,
+          unit: item.operator_stock_unit ?? item.unit,
+          quantity: Number(stored?.quantity ?? 0) / (item.operator_stock_unit === "L" ? 1000 : 1),
+          par_level: Number(stored?.par_level ?? 0) / (item.operator_stock_unit === "L" ? 1000 : 1),
           lead_days: Number(stored?.lead_days ?? 1),
         };
       });
       setInventory(combined);
-      setLeadDrafts(Object.fromEntries(combined.map((row) => [row.item_id, row.lead_days])));
-      const openBatches = batchResult.data ?? [];
+      const menu = (batchResult.data ?? []) as { ready_cups: number; batch_count: number }[];
       setBatch({
-        count: openBatches.length,
-        remainingMl: openBatches.reduce(
-          (total, row) => total + Number(row.remaining_ml),
-          0,
-        ),
+        count: menu.reduce((total, row) => total + Number(row.batch_count), 0),
+        portions: menu.reduce((total, row) => total + Number(row.ready_cups), 0),
       });
       setQris(
         paymentResult.data
@@ -140,6 +145,7 @@ export function LocationDetail({
   }, [location.id]);
 
   useEffect(() => {
+    if (section) return;
     void load();
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
@@ -152,12 +158,15 @@ export function LocationDetail({
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [load]);
+  }, [load, section]);
 
   const lowStock = useMemo(
     () => inventory.filter((row) => row.par_level > 0 && row.quantity <= row.par_level),
     [inventory],
   );
+  const packaging = (sku: string) => Math.floor(inventory.find((row) => row.sku === sku)?.quantity ?? 0);
+  const sellable = Math.min(batch.portions, packaging("CUP-12OZ"), packaging("LID-12OZ"));
+  const available = !error && !loading;
   const qrisLabel = qris ? qris.provider.replaceAll("_", " ").toUpperCase() : "MANUAL";
   const qrisSummary = qris ? "Dikonfigurasi" : "Dicatat manual";
   const qrisDetail = qris?.reference ?? "Operator mencatat pembayaran yang telah diterima.";
@@ -173,7 +182,7 @@ export function LocationDetail({
     const { error: saveError } = await createClient().rpc("set_location_lead_time", {
       p_location_id: location.id,
       p_item_id: itemId,
-      p_lead_days: leadDrafts[itemId] ?? 1,
+      p_lead_days: leadDrafts[itemId] ?? inventory.find((row) => row.item_id === itemId)?.lead_days ?? 1,
     });
     setSavingLead("");
     if (saveError) setActionMessage("Lead time belum dapat disimpan.");
@@ -207,12 +216,15 @@ export function LocationDetail({
   return (
     <div className={styles.wrap}>
       <section className={styles.heading}>
-        <button type="button" onClick={onBack} className={styles.back}>
-          ← Kembali ke {backLabel ?? "daftar lokasi"}
+        <button type="button" onClick={() => {
+          if (sectionStack.length > 1) setSectionStack((stack) => stack.slice(0, -1));
+          else onBack();
+        }} className={styles.back}>
+          ← Kembali ke {sectionStack.length > 1 ? (sectionStack[sectionStack.length - 2] ?? "detail gerobak") : backLabel ?? "daftar lokasi"}
         </button>
         <div className={styles.titleRow}>
           <div>
-            <span>RINGKASAN CART</span>
+            <span>{section ? section.toLocaleUpperCase("id-ID") : "RINGKASAN GEROBAK"}</span>
             <h2>{location.code} · {location.name}</h2>
             <p>{location.city} · {location.timezone}</p>
           </div>
@@ -222,6 +234,14 @@ export function LocationDetail({
         </div>
       </section>
 
+      {section === "Rekonsiliasi" ? <MasterCashReviews locationId={location.id} selectedDate={reviewDate} showAll={() => setReviewDate(undefined)} onReceipts={(date) => openSection("Struk", date)} /> : section === "Struk" ? <SalesView locationId={location.id} initialHistoryOpen initialReceiptDate={receiptDate} /> : section ? (
+        <OperatorOperations key={section} view={section} locationId={location.id} />
+      ) : <>
+      <nav className={styles.cartActions} aria-label="Operasional gerobak">
+        {(["Struk", "Stok", "Produksi", "Tutup Hari"] as const).map((area) => (
+          <button type="button" key={area} onClick={() => openSection(area)}>{area === "Struk" ? "Laporan & struk" : area}</button>
+        ))}
+      </nav>
       {actionMessage ? <div className={styles.notice} role="status">{actionMessage}</div> : null}
 
       {error ? (
@@ -234,18 +254,18 @@ export function LocationDetail({
       <section className={styles.metrics} aria-busy={loading}>
         <article>
           <span>QRIS</span>
-          <strong>{loading ? "—" : qrisSummary}</strong>
-          <small>{qrisDetail}</small>
+          <strong>{available ? qrisSummary : "—"}</strong>
+          <small>{available ? qrisDetail : ""}</small>
         </article>
         <article>
-          <span>BATCH SIAP JUAL</span>
-          <strong>{loading ? "—" : `${number.format(batch.remainingMl)} ml`}</strong>
-          <small>{batch.count} batch terbuka · sekitar {Math.floor(batch.remainingMl / 150)} cup</small>
+          <span>SIAP DIJUAL</span>
+          <strong>{available ? `${number.format(sellable)} gelas` : "—"}</strong>
+          <small>{available ? `${batch.count} batch · ${batch.portions} porsi minuman · ${packaging("CUP-12OZ")} cup · ${packaging("LID-12OZ")} tutup` : ""}</small>
         </article>
         <article>
           <span>STOK PERLU DIPERIKSA</span>
-          <strong>{loading ? "—" : lowStock.length}</strong>
-          <small>{inventory.length} item stok tercatat</small>
+          <strong>{available ? lowStock.length : "—"}</strong>
+          <small>{available ? `${inventory.length} item stok tercatat` : ""}</small>
         </article>
       </section>
 
@@ -254,25 +274,24 @@ export function LocationDetail({
           <h3>Status operasional</h3>
           <dl>
             <div><dt>Kasir</dt><dd>{location.is_active ? "Aktif" : "Nonaktif"}</dd></div>
-            <div><dt>QRIS</dt><dd>{qrisLabel}</dd></div>
-            <div><dt>Tutup hari terakhir</dt><dd>{closeLabel}</dd></div>
+            <div><dt>QRIS</dt><dd>{available ? qrisLabel : "—"}</dd></div>
+            <div><dt>Tutup hari terakhir</dt><dd>{available ? closeLabel : "—"}</dd></div>
           </dl>
         </article>
         <article className={styles.panel}>
           <h3>Rekonsiliasi terakhir</h3>
-          {reconciliation ? (
+          {!available ? <p className={styles.empty}>{error ? "Rekonsiliasi belum tersedia." : "Memuat rekonsiliasi…"}</p> : reconciliation ? (
             <dl>
               <div><dt>Tanggal</dt><dd>{reconciliation.business_date}</dd></div>
               <div><dt>Kas sistem</dt><dd>{money.format(reconciliation.expected_cash)}</dd></div>
               <div><dt>QRIS sistem</dt><dd>{money.format(reconciliation.expected_qris)}</dd></div>
-              <div>
-                <dt>Selisih</dt>
-                <dd>{money.format(Number(reconciliation.cash_variance ?? 0) + Number(reconciliation.qris_variance ?? 0))}</dd>
-              </div>
+              <div><dt>Selisih tunai</dt><dd>{reconciliation.cash_variance == null ? "—" : money.format(reconciliation.cash_variance)}</dd></div>
+              <div><dt>Selisih QRIS</dt><dd>{reconciliation.qris_variance == null ? "—" : money.format(reconciliation.qris_variance)}</dd></div>
             </dl>
           ) : (
             <p className={styles.empty}>Belum ada Tutup Hari untuk cart ini.</p>
           )}
+          <button className={styles.historyLink} type="button" onClick={() => openSection("Rekonsiliasi")}>Riwayat selisih kas →</button>
         </article>
       </section>
 
@@ -290,8 +309,10 @@ export function LocationDetail({
         </section>
       ) : null}
 
-      <section className={styles.panel}>
-        <h3>Lead time per lokasi</h3>
+      <details className={styles.advanced}>
+        <summary>Pengaturan waktu pengiriman</summary>
+        <section className={styles.panel}>
+        <h3>Waktu pengiriman bahan</h3>
         <p className={styles.supporting}>Atur waktu pengiriman untuk cart ini. Nilainya dapat berbeda dari lokasi lain.</p>
         {inventory.length ? (
           <div className={styles.leadList}>
@@ -325,26 +346,7 @@ export function LocationDetail({
         ) : <p className={styles.empty}>Tambahkan item stok untuk mengatur lead time.</p>}
       </section>
 
-      <section className={styles.sales}>
-        <div className={styles.sectionLabel}>PENJUALAN CART</div>
-        <SalesView locationId={location.id} />
-      </section>
-
-      <section className={styles.panel}>
-        <div className={styles.panelHeading}>
-          <div>
-            <span>OPERASIONAL CART</span>
-            <h3>Kelola sebagai Master</h3>
-            <p className={styles.supporting}>Master dapat membantu operator mencatat produksi, koreksi stok, stock opname, dan rekonsiliasi untuk lokasi ini.</p>
-          </div>
-          <div className={styles.operationTabs}>
-            {(["Stok", "Produksi", "Tutup Hari"] as const).map((view) => (
-              <button key={view} type="button" aria-pressed={operationsView === view} onClick={() => setOperationsView(view)}>{view}</button>
-            ))}
-          </div>
-        </div>
-        <OperatorOperations view={operationsView} locationId={location.id} />
-      </section>
+      </details>
 
       <details className={styles.advanced}>
         <summary>Pengaturan lanjutan</summary>
@@ -362,6 +364,7 @@ export function LocationDetail({
           </button>
         </section>
       </details>
+      </>}
     </div>
   );
 }

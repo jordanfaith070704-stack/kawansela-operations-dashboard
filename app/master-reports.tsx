@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { SalesView } from "./sales-view";
 import styles from "./master-reports.module.css";
@@ -11,7 +11,10 @@ type AuditRow = {
   entity_type: string;
   created_at: string;
   location_id: string | null;
-  locations: { code: string } | null;
+  locations: { code: string; timezone: string } | null;
+  payment_reason: string | null;
+  previous_method: string | null;
+  payment_method: string | null;
 };
 
 export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string) => void }) {
@@ -19,20 +22,32 @@ export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string)
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const request = useRef<AbortController | null>(null);
+  const [open, setOpen] = useState(false);
   const load = useCallback(async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
-    setError("");
-    const { data, error: queryError } = await createClient()
-      .from("audit_logs")
-      .select("id,action,entity_type,created_at,location_id,locations(code)")
-      .order("created_at", { ascending: false })
-      .limit(50);
-    if (queryError) setError("Riwayat perubahan tidak dapat dimuat.");
-    else setRows((data ?? []) as unknown as AuditRow[]);
-    setLoading(false);
+    try {
+      const { data, error: queryError } = await createClient()
+        .from("audit_logs")
+        .select("id,action,entity_type,created_at,location_id,locations(code,timezone),payment_reason:after_data->>reason,previous_method:after_data->>previous_method,payment_method:after_data->>payment_method")
+        .order("created_at", { ascending: false })
+        .limit(50).abortSignal(controller.signal);
+      if (controller.signal.aborted) return;
+      if (queryError) throw queryError;
+      setRows((data ?? []) as unknown as AuditRow[]);
+      setError("");
+    } catch {
+      if (!controller.signal.aborted) setError("Riwayat perubahan tidak dapat dimuat.");
+    } finally {
+      if (request.current === controller) { request.current = null; setLoading(false); }
+    }
   }, []);
 
   useEffect(() => {
+    if (!open) return;
     void load();
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
@@ -42,15 +57,17 @@ export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string)
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      request.current?.abort();
+      request.current = null;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [load]);
+  }, [load, open]);
 
   return (
     <div className={styles.wrap}>
       <SalesView locationId={null} master onOpenCart={onOpenCart} />
-      <details className={styles.auditDetails}>
+      <details className={styles.auditDetails} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary><span>Audit operasional</span><strong>Lihat aktivitas terbaru →</strong></summary>
       <section className={styles.audit}>
         <div className={styles.heading}>
@@ -80,12 +97,15 @@ export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string)
               <div className={styles.row} key={row.id}>
                 <div>
                   <strong>
-                    {labelAction(row.action)} · {labelEntity(row.entity_type)}
+                    {row.action === "CORRECT_PAYMENT" ? "Koreksi pembayaran struk" : `${labelAction(row.action)} · ${labelEntity(row.entity_type)}`}
                   </strong>
                   <small>{row.locations?.code ?? "Master"}</small>
+                  {row.action === "CORRECT_PAYMENT" && row.previous_method && row.payment_method && (
+                    <p className={styles.correction}>{row.previous_method === "cash" ? "Tunai" : "QRIS"} → {row.payment_method === "cash" ? "Tunai" : "QRIS"}{row.payment_reason ? ` · ${row.payment_reason}` : ""}</p>
+                  )}
                 </div>
                 <time dateTime={row.created_at}>
-                  {new Date(row.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+                  {new Date(row.created_at).toLocaleString("id-ID", { timeZone: row.locations?.timezone ?? "Asia/Jakarta", dateStyle: "short", timeStyle: "short" })}
                 </time>
               </div>
             ))}

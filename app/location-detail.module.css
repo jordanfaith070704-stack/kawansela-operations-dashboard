@@ -75,3 +75,16 @@
   .dangerZone { align-items:flex-start; flex-direction:column; padding:15px; }
   .dangerZone button { width:100%; }
 }
+.cartActions { display:flex; flex-wrap:wrap; gap:8px; }
+.cartActions button { cursor:pointer; min-height:44px; padding:8px 14px; border:1px solid #ccd0c1; border-radius:9px; background:#f7f8f1; color:#354d32; font-weight:700; }
+.cartActions button:focus-visible,.back:focus-visible { outline:2px solid #36593a; outline-offset:2px; }
+.metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media(max-width:650px){.metrics {grid-template-columns:1fr;} .cartActions button {flex:1 1 42%;}}
+.historyLink { min-height:44px; border:0; background:transparent; color:#355635; font-weight:700; padding:4px 0; cursor:pointer; text-decoration:underline; text-underline-offset:.18em; }
+.reviewRow { margin-bottom:16px; }
+.reviewRow h4 { margin:0; padding-top:10px; }
+.reviewRow table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
+.reviewRow th,.reviewRow td { text-align:right; padding:7px 2px; border-bottom:1px solid #e0dfda; overflow-wrap:anywhere; }
+.reviewRow th:first-child { text-align:left; }
+.reviewRow p { font-size:13px; overflow-wrap:anywhere; }
+.srOnly { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%); }

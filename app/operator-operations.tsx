@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { OperatorActions } from "./operator-actions";
+import { OperatorActions, type StockCountPlan } from "./operator-actions";
 import { OperatorCashDay } from "./operator-cash-day";
 import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-home.module.css";
@@ -97,6 +97,13 @@ type OpnameLine = {
   physical_quantity: number;
   inventory_items: ({ name: string; unit: string } & InventoryStockOptions) | null;
 };
+type ClosePlan = StockCountPlan & {
+  count_current: boolean;
+  has_count: boolean;
+  last_count_lines: OpnameLine[];
+  payments: { cash: number; qris: number; other: number; otherCount: number; sales: number };
+  reconciliation: { closed_at: string | null; invalidated_at: string | null; invalidation_reason: string | null; expected_cash: number; expected_qris: number; actual_cash: number | null; actual_qris: number | null; cash_variance: number | null; qris_variance: number | null } | null;
+};
 const batchDate = new Intl.DateTimeFormat("id-ID", {
   timeZone: "Asia/Jakarta",
   day: "numeric",
@@ -112,7 +119,6 @@ function jakartaParts() {
   return Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((part) => [part.type, part.value]));
 }
 function todayInJakarta() { const p = jakartaParts(); return `${p.year}-${p.month}-${p.day}`; }
-function todayStartInJakarta() { const p = jakartaParts(); return new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), -7)); }
 function formatWib(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }); }
 
 function displayStockQuantity(value: number, item: Pick<InventoryStockOptions, "operator_stock_unit"> & { unit: string } | null) {
@@ -171,6 +177,8 @@ export function OperatorOperations({
   const [closeStatus, setCloseStatus] = useState<CloseStatus>({ sales: 0, counted: false, reconciled: false, closed: false, invalidated: false, invalidationReason: null, expectedCash: 0, expectedQris: 0, actualCash: null, actualQris: null, cashVariance: null, qrisVariance: null });
   const [lastOpname, setLastOpname] = useState<OpnameLine[]>([]);
   const [todayPayments, setTodayPayments] = useState({ cash: 0, qris: 0, other: 0, otherCount: 0 });
+  const [countPlan, setCountPlan] = useState<ClosePlan | null>(null);
+  const loadedLocation = useRef("");
   const [cashDay, setCashDay] = useState<CashDaySummary | null>(null);
   const [cashDayUnavailable, setCashDayUnavailable] = useState(false);
   const [closeError, setCloseError] = useState(false);
@@ -207,14 +215,11 @@ export function OperatorOperations({
   useEffect(() => {
     let active = true;
     void (async () => {
-      setLoading(true);
+      if (loadedLocation.current !== locationId) setLoading(true);
       setError("");
       try {
         const db = createClient();
-        const dayStart = todayStartInJakarta();
-        const businessDate = todayInJakarta();
-        const dayEnd = new Date(dayStart.getTime() + 86_400_000);
-        const [inventoryResult, recipeResult, batchResult, itemResult, salesResult, countResult, reconciliationResult, batchAuditResult, productionRecapResult, cashDayResult] =
+        const [inventoryResult, recipeResult, batchResult, itemResult, countPlanResult, batchAuditResult, productionRecapResult, cashDayResult] =
           await Promise.all([
             db
               .from("location_inventory")
@@ -230,9 +235,7 @@ export function OperatorOperations({
               .order("name"),
             readPreparedBatches(db, locationId),
             db.from("inventory_items").select("id,name,unit,operator_stock_tracked,operator_stock_unit").order("name"),
-            db.from("sales").select("id,total,payment_method").eq("location_id", locationId).gte("occurred_at", dayStart.toISOString()).lt("occurred_at", dayEnd.toISOString()),
-            db.from("stock_counts").select("id,stock_count_lines(system_quantity,physical_quantity,inventory_items(name,unit,operator_stock_tracked,operator_stock_unit))").eq("location_id", locationId).gte("counted_at", dayStart.toISOString()).lt("counted_at", dayEnd.toISOString()).order("counted_at", { ascending: false }).limit(1).maybeSingle(),
-            db.from("daily_reconciliations").select("closed_at,invalidated_at,invalidation_reason,expected_cash,expected_qris,actual_cash,actual_qris,cash_variance,qris_variance").eq("location_id", locationId).eq("business_date", businessDate).maybeSingle(),
+            db.rpc("get_operator_count_plan", { p_location_id: locationId }),
             db
               .from("audit_logs")
               .select("id,action,before_data,after_data,created_at")
@@ -288,21 +291,20 @@ export function OperatorOperations({
           income_total: Number(cashSummary.income_total),
           expense_total: Number(cashSummary.expense_total),
         });
-        setCloseError(Boolean(salesResult.error || countResult.error || reconciliationResult.error || (cashDayResult.error && !unavailableCashSchema) || (!cashDayResult.error && !validCashSummary)));
-        const sales = (salesResult.data ?? []) as Array<{ total: number; payment_method: string }>;
-        setTodayPayments(sales.reduce((totals, sale) => ({
-          cash: totals.cash + (sale.payment_method === "cash" ? Number(sale.total) : 0),
-          qris: totals.qris + (["qris_static", "qris_provider"].includes(sale.payment_method) ? Number(sale.total) : 0),
-          other: totals.other + (!["cash", "qris_static", "qris_provider"].includes(sale.payment_method) ? Number(sale.total) : 0),
-          otherCount: totals.otherCount + (!["cash", "qris_static", "qris_provider"].includes(sale.payment_method) ? 1 : 0),
-        }), { cash: 0, qris: 0, other: 0, otherCount: 0 }));
-        const reconciliation = reconciliationResult.data as { closed_at: string | null; invalidated_at: string | null; invalidation_reason: string | null; expected_cash: number; expected_qris: number; actual_cash: number | null; actual_qris: number | null; cash_variance: number | null; qris_variance: number | null } | null;
-        const stockCount = countResult.data as unknown as { stock_count_lines?: OpnameLine[] } | null;
-        setLastOpname((stockCount?.stock_count_lines ?? []).filter((line) => line.inventory_items?.operator_stock_tracked !== false));
-        setCloseStatus({ sales: sales.length, counted: Boolean(countResult.data), reconciled: Boolean(reconciliation), closed: Boolean(reconciliation?.closed_at), invalidated: Boolean(reconciliation?.invalidated_at), invalidationReason: reconciliation?.invalidation_reason ?? null, expectedCash: Number(reconciliation?.expected_cash ?? 0), expectedQris: Number(reconciliation?.expected_qris ?? 0), actualCash: reconciliation?.actual_cash ?? null, actualQris: reconciliation?.actual_qris ?? null, cashVariance: reconciliation?.cash_variance ?? null, qrisVariance: reconciliation?.qris_variance ?? null });
+        const plan = countPlanResult.data as ClosePlan | null;
+        const validPlan = Boolean(plan && typeof plan.count_current === "boolean" && Array.isArray(plan.items) && plan.payments && typeof plan.business_date === "string" && typeof plan.timezone === "string");
+        const closePlan = countPlanResult.error || !validPlan ? null : plan;
+        setCountPlan(closePlan);
+        setCloseError(!closePlan || Boolean((cashDayResult.error && !unavailableCashSchema) || (!cashDayResult.error && (!validCashSummary || cashSummary?.business_date !== closePlan?.business_date))));
+        setTodayPayments(closePlan?.payments ?? { cash: 0, qris: 0, other: 0, otherCount: 0 });
+        const reconciliation = closePlan?.reconciliation;
+        setLastOpname(closePlan?.last_count_lines ?? []);
+        loadedLocation.current = locationId;
+        setCloseStatus({ sales: closePlan?.payments.sales ?? 0, counted: Boolean(closePlan?.count_current || (reconciliation?.closed_at && closePlan?.has_count)), reconciled: Boolean(reconciliation), closed: Boolean(reconciliation?.closed_at), invalidated: Boolean(reconciliation?.invalidated_at), invalidationReason: reconciliation?.invalidation_reason ?? null, expectedCash: Number(reconciliation?.expected_cash ?? 0), expectedQris: Number(reconciliation?.expected_qris ?? 0), actualCash: reconciliation?.actual_cash ?? null, actualQris: reconciliation?.actual_qris ?? null, cashVariance: reconciliation?.cash_variance ?? null, qrisVariance: reconciliation?.qris_variance ?? null });
       } catch {
         if (active) {
           setError("Koneksi terputus. Data belum dapat diperbarui; coba lagi sebelum mencatat aktivitas.");
+          setCountPlan(null);
           setCloseError(true);
         }
       } finally {
@@ -599,6 +601,7 @@ export function OperatorOperations({
                   locationId={locationId}
                   recipeVersions={recipeVersions}
                   countItems={countItems}
+                  countPlan={countPlan}
                   preparedBatches={preparedBatches}
                   visibleKinds={["count", "waste"]}
                   onCommitted={refresh}
@@ -626,7 +629,7 @@ export function OperatorOperations({
     </article></div>;
     return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk gerobakmu.</div>:null}</article></div>;
   }
-  const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
+  const today = countPlan ? new Date(countPlan.business_date + "T12:00:00Z").toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "UTC" }) : "—";
   const savedCashDay = cashDay?.day_id && cashDay.opening_cash !== null ? {
     businessDate: cashDay.business_date,
     timezone: cashDay.timezone,
@@ -640,7 +643,7 @@ export function OperatorOperations({
     : todayPayments.otherCount ? `${todayPayments.otherCount} baris pembayaran lain (${rupiah.format(todayPayments.other)}) belum termasuk tunai atau QRIS. Minta admin memeriksa pembayaran tersebut.`
     : closeStatus.closed ? "Penutupan hari ini sudah tercatat."
     : !cashDayUnavailable && !cashDay?.is_open ? "Mulai hari dan simpan modal awal terlebih dahulu."
-    : !closeStatus.counted ? "Hitung stok fisik, lalu cocokkan tunai dan QRIS."
+    : !closeStatus.counted ? countPlan?.has_count ? "Stok berubah setelah dihitung. Hitung kembali stok harian sebelum mencocokkan kas." : "Hitung stok harian, lalu cocokkan tunai dan QRIS."
     : "";
   const reviewRequired = loading || closeError || closeStatus.invalidated || todayPayments.otherCount > 0;
   const cashEstimate = savedCashDay ? savedCashDay.openingCash + todayPayments.cash + savedCashDay.incomeTotal - savedCashDay.expenseTotal : null;
@@ -653,10 +656,11 @@ export function OperatorOperations({
         locationId={locationId}
         recipeVersions={recipeVersions}
         countItems={countItems}
+        countPlan={countPlan}
         expectedCashSales={todayPayments.cash}
         expectedQrisSales={todayPayments.qris}
         cashDay={savedCashDay}
-        visibleKinds={closeBlockedReason ? ["count"] : ["count", "close"]}
+        visibleKinds={closeBlockedReason ? ["count"] : ["close", "count"]}
         onCommitted={refresh}
       /> : null}
       <details className={styles.panel}>

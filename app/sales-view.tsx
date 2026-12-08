@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { ReceiptPayment } from "./receipt-payment";
 import styles from "./sales-view.module.css";
 
 type Sale = {
@@ -102,17 +103,20 @@ function safeDate(value: string | null | undefined) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function formatSaleTime(value: string, period: Period, timeZone: string) {
+function formatSaleTime(value: string, period: Period | "archive", timeZone: string) {
   const date = safeDate(value);
   if (!date) return "—";
   return period === "day"
     ? date.toLocaleTimeString("id-ID", { timeZone, hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleString("id-ID", { timeZone, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    : date.toLocaleString("id-ID", { timeZone, day: "2-digit", month: "short", year: period === "archive" ? "numeric" : undefined, hour: "2-digit", minute: "2-digit" });
 }
 
 function receiptIdentity(sale: Sale) {
   const match = sale.external_id?.match(/^(.+):receipt:(.+):line:.+$/);
-  if (!match) return { key: sale.id, reference: null, displayReference: null };
+  if (!match) {
+    const legacy = sale.external_id?.match(/^kasir:([0-9a-f-]{36})$/i)?.[1];
+    return { key: sale.id, reference: legacy ?? null, displayReference: legacy?.slice(-8).toUpperCase() ?? null };
+  }
 
   const [, source, reference] = match;
   return {
@@ -126,6 +130,7 @@ async function completeHistoryRows(
   db: ReturnType<typeof createClient>,
   locationId: string | null,
   salesRows: Sale[],
+  requireComplete = false,
 ) {
   const rows = salesRows.slice(0, historyRowLimit);
   const cutoff = salesRows[historyRowLimit]?.occurred_at;
@@ -143,7 +148,10 @@ async function completeHistoryRows(
       .range(offset, offset + pageSize - 1);
     if (locationId) query = query.eq("location_id", locationId);
     const { data, error } = await query;
-    if (error) return rows.filter((row) => row.occurred_at !== cutoff);
+    if (error) {
+      if (requireComplete) throw error;
+      return rows.filter((row) => row.occurred_at !== cutoff);
+    }
     const page = (data ?? []) as unknown as Sale[];
     complete.push(...page.filter((row) => receipts.has(receiptIdentity(row).key)));
     if (page.length < pageSize) break;
@@ -157,15 +165,241 @@ function paymentLabel(method: string) {
   return "Lainnya / gabungan";
 }
 
-export function SalesView({
-  locationId,
-  master = false,
-  onOpenCart,
-}: {
+function groupReceipts(rows: Sale[]) {
+  const groups = new Map<string, ReceiptGroup>();
+  for (const row of rows) {
+    const identity = receiptIdentity(row);
+    const group = groups.get(identity.key) ?? { ...identity, rows: [] };
+    group.rows.push(row);
+    groups.set(identity.key, group);
+  }
+  return [...groups.values()];
+}
+
+function ReceiptCard({ receipt, master, period, timeZone, onSaved }: {
+  receipt: ReceiptGroup;
+  master: boolean;
+  period: Period | "archive";
+  timeZone: string;
+  onSaved: () => void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const detail = useRef<HTMLDetailsElement>(null);
+  const first = receipt.rows[0];
+  const total = receipt.rows.reduce((sum, row) => sum + Number(row.total), 0);
+  const cups = receipt.rows.reduce((sum, row) => sum + Number(row.quantity), 0);
+  const methods = [...new Set(receipt.rows.map(row => paymentLabel(row.payment_method)))];
+  const native = first.external_id?.startsWith("kasir:");
+  return <details ref={detail} className={styles.receiptCard} onToggle={event => setOpened(event.currentTarget.open)}>
+    <summary>
+      <span className={styles.receiptIdentity}><strong>{receipt.displayReference ? `Struk #${receipt.displayReference}` : first.recipes?.name ?? "Penjualan"}</strong><small>{formatSaleTime(first.occurred_at, period, timeZone)}{master ? ` · ${first.locations?.code ?? "Lokasi"}` : ""}</small></span>
+      <span className={styles.receiptAmount}><strong>{money.format(total)}</strong><small>{cups} gelas tercatat</small></span>
+    </summary>
+    <div className={styles.receiptBody}>
+      <p className={styles.paymentBadge}>{methods.join(" · ")}</p>
+      {receipt.rows.map(row => <div className={styles.receiptLine} key={row.id}><span>{row.quantity} × {row.recipes?.name ?? "Produk"}</span><strong>{money.format(Number(row.total))}</strong></div>)}
+      {opened && native && <ReceiptPayment locationId={first.location_id} saleId={first.id} timeZone={timeZone} onSaved={onSaved} />}
+      <button type="button" className={styles.moreHistory} onClick={() => {
+        if (!detail.current) return;
+        detail.current.open = false;
+        detail.current.querySelector("summary")?.focus();
+      }}><span aria-hidden="true">←</span> Kembali ke daftar struk</button>
+    </div>
+  </details>;
+}
+
+function HistoricalReceiptLookup({ reference, locationId, master, timeZone, onSaved, currentKeys }: {
+  reference: string;
+  locationId: string | null;
+  master: boolean;
+  timeZone: string;
+  onSaved: () => void;
+  currentKeys: Set<string>;
+}) {
+  const [found, setFound] = useState<ReceiptGroup[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const inFlight = useRef(false);
+
+  const findReceipts = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      const db = createClient();
+      // Only exact printed short codes and full UUIDs reach this query.
+      // A server-side filter keeps unrelated carts and dates off the device.
+      const suffix = reference.length === 8 ? `*${reference}` : reference;
+      let query = db.from("sales").select(saleFields)
+        .eq("source", "manual")
+        .or(`external_id.like."kasir:receipt:${suffix}:line:*",external_id.like."kasir:${suffix}"`)
+        .order("occurred_at", { ascending: false }).order("external_id", { ascending: false }).order("id")
+        .limit(historyRowLimit + 1);
+      if (locationId) query = query.eq("location_id", locationId);
+      const { data, error: searchError } = await query;
+      if (searchError) throw searchError;
+      const rows = await completeHistoryRows(db, locationId, (data ?? []) as unknown as Sale[]);
+      setFound(groupReceipts(rows));
+    } catch {
+      setError(true);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
+  const older = found?.filter(group => !currentKeys.has(group.key));
+  return <div className={styles.receiptLookup}>
+    <button type="button" disabled={busy} onClick={() => void findReceipts()}>
+      {busy ? "Mencari struk…" : `Cari #${reference.toUpperCase()} di semua tanggal`}
+    </button>
+    {error && <p role="status">Pencarian struk belum berhasil. Coba lagi.</p>}
+    {found && !error && <>
+      <p role="status">{!found.length ? "Nomor struk ini tidak ditemukan." : older?.length ? "Struk di luar daftar terbaru" : "Struk yang cocok sudah ditampilkan di daftar periode ini."}</p>
+      {older?.map(receipt => <ReceiptCard key={receipt.key} receipt={receipt} master={master} period="archive" timeZone={timeZone} onSaved={() => { onSaved(); void findReceipts(); }} />)}
+    </>}
+  </div>;
+}
+
+function businessDateBounds(date: string, timeZone: string) {
+  const midnight = new Date(`${date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(midnight.valueOf()) || midnight.toISOString().slice(0, 10) !== date) {
+    throw new Error("invalid business date");
+  }
+  // Cart-local midnight can be a different UTC date. Derive each boundary
+  // separately so it remains correct if the cart's UTC offset changes.
+  const clock = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  function zonedMidnight(nominal: number) {
+    let estimate = nominal;
+    for (let pass = 0; pass < 3; pass++) {
+      const fields = Object.fromEntries(clock.formatToParts(estimate).map(part => [part.type, Number(part.value)]));
+      const actual = Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute, fields.second);
+      if (actual === nominal) break;
+      estimate += nominal - actual;
+    }
+    return new Date(estimate).toISOString();
+  }
+  return [zonedMidnight(midnight.valueOf()), zonedMidnight(midnight.valueOf() + 86_400_000)];
+}
+
+function DatedCartReceipts({ locationId, businessDate }: { locationId: string; businessDate: string }) {
+  const [rows, setRows] = useState<Sale[]>([]);
+  const [timeZone, setTimeZone] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  const [more, setMore] = useState(false);
+  const [receiptRefreshError, setReceiptRefreshError] = useState(false);
+  const boundary = useRef<{ start: string; end: string } | null>(null);
+  const cursor = useRef<{ time: string; id: string } | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const load = useCallback(async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const db = createClient();
+      if (!boundary.current) {
+        const { data, error } = await db.from("locations").select("timezone").eq("id", locationId)
+          .abortSignal(controller.signal).single();
+        if (controller.signal.aborted) return;
+        if (error || !data?.timezone) throw new Error("timezone unavailable");
+        const [start, end] = businessDateBounds(businessDate, data.timezone);
+        boundary.current = { start, end };
+        setTimeZone(data.timezone);
+      }
+      const { start, end } = boundary.current;
+      let query = db.from("sales").select(saleFields).eq("location_id", locationId)
+        .gte("occurred_at", start).lt("occurred_at", end)
+        .order("occurred_at", { ascending: false }).order("id", { ascending: false })
+        .limit(historyRowLimit + 1);
+      if (cursor.current) {
+        const { time, id } = cursor.current;
+        query = query.or(`occurred_at.lt."${time}",and(occurred_at.eq."${time}",id.lt.${id})`);
+      }
+      const { data, error } = await query.abortSignal(controller.signal);
+      if (controller.signal.aborted) return;
+      if (error) throw error;
+      const page = (data ?? []) as unknown as Sale[];
+      const complete = await completeHistoryRows(db, locationId, page, true);
+      if (controller.signal.aborted) return;
+      setRows(previous => {
+        const unique = new Map(previous.map(row => [row.id, row]));
+        for (const row of complete) unique.set(row.id, row);
+        return [...unique.values()];
+      });
+      const last = page[historyRowLimit - 1];
+      if (last) cursor.current = { time: last.occurred_at, id: last.id };
+      setMore(page.length > historyRowLimit);
+    } catch {
+      if (!controller.signal.aborted) setError("Struk untuk tanggal ini belum dapat dimuat.");
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
+  }, [businessDate, locationId]);
+
+  useEffect(() => {
+    heading.current?.focus();
+    void load();
+    return () => { request.current?.abort(); request.current = null; };
+  }, [load]);
+
+  const date = safeDate(`${businessDate}T12:00:00Z`);
+  const label = date ? date.toLocaleDateString("id-ID", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }) : businessDate;
+  return <div className={styles.wrap}><article className={styles.panel}>
+    <h2 ref={heading} tabIndex={-1}>Struk · {label}</h2>
+    {timeZone && <p className={styles.historyNote}>{new Intl.DateTimeFormat("id-ID", { timeZone, hour: "numeric", timeZoneName: "long" }).formatToParts(date ?? Date.now()).find(part => part.type === "timeZoneName")?.value}</p>}
+    {error && <p role="alert" className={styles.warning}>{error}</p>}
+    {receiptRefreshError && <p role="status">Metode bayar pada daftar belum diperbarui. Buka kembali rincian pembayaran untuk melihat riwayat terbaru.</p>}
+    {busy && <p role="status">Memuat struk…</p>}
+    {!busy && !error && !rows.length && <p className={styles.empty}>Tidak ada penjualan pada tanggal ini.</p>}
+    <div className={styles.receiptCards}>{groupReceipts(rows).map(receipt => <ReceiptCard
+      key={receipt.key} receipt={receipt} master={false} period="day" timeZone={timeZone}
+      onSaved={async () => {
+        // Refresh only this receipt so correcting an older page keeps the
+        // operator on the same receipt with the rest of the day still loaded.
+        try {
+          const { data, error } = await createClient().from("sales").select(saleFields)
+            .eq("location_id", locationId).in("id", receipt.rows.map(row => row.id));
+          if (error || !data || data.length !== receipt.rows.length) throw new Error("receipt refresh");
+          const updated = new Map((data as unknown as Sale[]).map(row => [row.id, row]));
+          setReceiptRefreshError(false);
+          setRows(previous => previous.map(row => updated.get(row.id) ?? row));
+        } catch {
+          setReceiptRefreshError(true);
+        }
+      }} />)}</div>
+    {(more || error) && <button className={styles.moreHistory} type="button" disabled={busy} onClick={() => void load()}>
+      {error ? "Coba lagi" : "Lihat struk sebelumnya"}
+    </button>}
+  </article></div>;
+}
+
+type SalesViewProps = {
   locationId: string | null;
   master?: boolean;
+  initialHistoryOpen?: boolean;
+  initialReceiptDate?: string;
   onOpenCart?: (locationId: string) => void;
-}) {
+};
+
+export function SalesView(props: SalesViewProps) {
+  if (props.initialReceiptDate && props.locationId) {
+    return <DatedCartReceipts key={`${props.locationId}:${props.initialReceiptDate}`} locationId={props.locationId} businessDate={props.initialReceiptDate} />;
+  }
+  return <PeriodSalesReport {...props} />;
+}
+
+function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = false, onOpenCart }: SalesViewProps) {
   const [rows, setRows] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -183,6 +417,12 @@ export function SalesView({
   const [cartPerformanceError, setCartPerformanceError] = useState(false);
   const [showTransactions, setShowTransactions] = useState(!master);
   const [displayTimeZone, setDisplayTimeZone] = useState("Asia/Jakarta");
+  const historyElement = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!initialHistoryOpen || !historyElement.current) return;
+    historyElement.current.open = true;
+    historyElement.current.querySelector("summary")?.focus();
+  }, [initialHistoryOpen, locationId]);
   const lastUpdatedRef = useRef<Date | null>(null);
   const requestIdRef = useRef(0);
   const load = useCallback(async (quiet = false): Promise<void> => {
@@ -298,6 +538,7 @@ export function SalesView({
     };
   }, [load, period]);
 
+  const refreshAfterCorrection = useCallback(() => { void load(true); }, [load]);
   const refreshLabel = lastUpdatedAt
     ? `Diperbarui ${lastUpdatedAt.toLocaleTimeString("id-ID", { timeZone: displayTimeZone, hour: "2-digit", minute: "2-digit" })}`
     : "Belum diperbarui";
@@ -316,20 +557,13 @@ export function SalesView({
     [rollups],
   );
   const otherPayments = summary.revenue - summary.cash - summary.qris;
-  const receiptGroups = useMemo(() => {
-    const groups = new Map<string, ReceiptGroup>();
-    for (const row of rows) {
-      const identity = receiptIdentity(row);
-      const group = groups.get(identity.key) ?? { ...identity, rows: [] };
-      group.rows.push(row);
-      groups.set(identity.key, group);
-    }
-    return [...groups.values()];
-  }, [rows]);
-  const filteredReceipts = useMemo(() => {
-    const search = historySearch.trim().toLocaleLowerCase("id-ID");
-    return receiptGroups.filter((receipt) => !search || [receipt.reference ?? "", ...receipt.rows.map((row) => row.recipes?.name ?? "")].join(" ").toLocaleLowerCase("id-ID").includes(search));
-  }, [receiptGroups, historySearch]);
+  const receiptGroups = useMemo(() => groupReceipts(rows), [rows]);
+  const receiptKeys = useMemo(() => new Set(receiptGroups.map(group => group.key)), [receiptGroups]);
+  const receiptSearch = historySearch.trim().replace(/^#/, "").toLocaleLowerCase("id-ID");
+  const searchableReference = /^(?:[a-f0-9]{8}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.test(receiptSearch);
+  const filteredReceipts = useMemo(() => receiptGroups.filter(receipt =>
+    !receiptSearch || [receipt.reference ?? "", ...receipt.rows.map(row => row.recipes?.name ?? "")].join(" ").toLocaleLowerCase("id-ID").includes(receiptSearch)
+  ), [receiptGroups, receiptSearch]);
   const visibleReceipts = !master && !showAllHistory ? filteredReceipts.slice(0, 5) : filteredReceipts;
   const metricValue = (value: number, currency = true) => loading || totalsUnavailable ? "—" : currency ? money.format(value) : String(value);
 
@@ -391,36 +625,18 @@ export function SalesView({
   const historyPanel = showTransactions ? <article className={styles.panel}>
         <h2>{master ? "Riwayat seluruh lokasi" : "Struk & item terbaru"} · {periodLabel}</h2>
         <p className={styles.historyNote}>{historyLimited ? "Menampilkan transaksi terbaru dalam periode ini." : `Menampilkan ${receiptGroups.length} transaksi.`}</p>
-        <label className={styles.searchField}>Cari di daftar ini
+        <label className={styles.searchField}>Cari struk atau minuman
           <input type="search" value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} placeholder="Nomor struk atau nama minuman" />
         </label>
-        <div className={`${styles.receiptCards} ${master ? styles.masterReceiptCards : ""}`}>
-          {loading ? <p className={styles.empty}>Memuat riwayat penjualan…</p> : visibleReceipts.length ? visibleReceipts.map((receipt) => {
-            const total = receipt.rows.reduce((sum, row) => sum + Number(row.total), 0);
-            const cups = receipt.rows.reduce((sum, row) => sum + Number(row.quantity), 0);
-            const methods = [...new Set(receipt.rows.map((row) => paymentLabel(row.payment_method)))];
-            return <details className={styles.receiptCard} key={receipt.key}>
-              <summary>
-                <span className={styles.receiptIdentity}><strong>{receipt.displayReference ? `Struk #${receipt.displayReference}` : receipt.rows[0].recipes?.name ?? "Penjualan"}</strong><small>{formatSaleTime(receipt.rows[0].occurred_at, period, displayTimeZone)}{master ? ` · ${receipt.rows[0].locations?.code ?? "Lokasi"}` : ""}</small></span>
-                <span className={styles.receiptAmount}><strong>{money.format(total)}</strong><small>{cups} gelas tercatat</small></span>
-              </summary>
-              <div className={styles.receiptBody}>
-                <p className={styles.paymentBadge}>{methods.join(" · ")}</p>
-                {receipt.rows.map((row) => <div className={styles.receiptLine} key={row.id}><span>{row.quantity} × {row.recipes?.name ?? "Produk"}</span><strong>{money.format(Number(row.total))}</strong></div>)}
-                <button type="button" className={styles.moreHistory} onClick={(event) => {
-                  const detail = event.currentTarget.closest("details");
-                  if (!detail) return;
-                  detail.open = false;
-                  detail.querySelector("summary")?.focus();
-                }}>
-                  <span aria-hidden="true">←</span> Kembali ke daftar struk
-                </button>
-              </div>
-            </details>;
-          }) : <p className={styles.empty}>{rows.length ? "Tidak ada hasil dalam daftar ini." : error ? "Riwayat belum tersedia. Coba muat ulang." : "Belum ada penjualan untuk periode ini."}</p>}
+        {searchableReference && <HistoricalReceiptLookup key={`${locationId ?? "all"}:${receiptSearch}`} reference={receiptSearch} locationId={locationId} master={master} timeZone={displayTimeZone} currentKeys={receiptKeys} onSaved={refreshAfterCorrection} />}
+        <div className={styles.receiptCards}>
+          {loading ? <p className={styles.empty}>Memuat riwayat penjualan…</p> : visibleReceipts.length ? visibleReceipts.map(receipt => (
+            <ReceiptCard key={receipt.key} receipt={receipt} master={master} period={period} timeZone={displayTimeZone} onSaved={refreshAfterCorrection} />
+          )) : <p className={styles.empty}>{historySearch.trim() ? "Tidak ada hasil dalam daftar periode ini." : error ? "Riwayat belum tersedia. Coba muat ulang." : "Belum ada penjualan untuk periode ini."}</p>}
         </div>
         {!master && filteredReceipts.length > 5 ? <button type="button" className={styles.moreHistory} onClick={() => setShowAllHistory((open) => !open)}>{showAllHistory ? "Ringkas daftar" : "Lihat lebih banyak"}</button> : null}
-        {master ? <div className={styles.tableWrap}>
+        {master ? <details className={styles.tableWrap}>
+          <summary>Rincian per item dan harga pokok</summary>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -460,7 +676,7 @@ export function SalesView({
               ) : null}
             </tbody>
           </table>
-        </div> : null}
+        </details> : null}
       </article> : null;
   const periodControls = (<div className={styles.periods} aria-label="Periode laporan">
         {(["day", "week", "month"] as Period[]).map((value) => (
@@ -649,7 +865,7 @@ export function SalesView({
             <p className={styles.menuNotice}>{summary.cups > 0 && !totalsUnavailable ? "Semua gelas yang terjual pada periode ini sudah direfund." : "Belum ada menu terjual untuk periode ini."}</p>
           )}
         </article>
-        <details className={styles.reportDetails}>
+        <details ref={historyElement} className={styles.reportDetails}>
           <summary>Riwayat struk</summary>
           <div className={styles.reportDetailsBody}>{historyPanel}</div>
         </details>

@@ -5,6 +5,10 @@ import { createClient } from "@/lib/supabase/client";
 import { entryUnits, toBaseQuantity, type ConversionResult, type EntryUnit } from "@/lib/operator-units";
 import type { DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-actions.module.css";
+import {
+  forgetStock, readPendingStock, rememberStock, stockMovementAction, stockStoragePrefix,
+  useStockActor, type PendingStockMovement,
+} from "./stock-movement-pending";
 
 /** Transactional actions use the existing server-side RPCs. */
 export const OPERATOR_RPC = {
@@ -13,9 +17,8 @@ export const OPERATOR_RPC = {
   discardRemainingBatches: "discard_remaining_batches",
   adjustBatchStock: "set_operator_batch_count",
   adjustIngredientStock: "set_operator_ingredient_quantity",
-  receiveInventory: "receive_inventory",
-  recordWaste: "record_inventory_waste",
-  completeStockOpname: "record_stock_opname",
+  recordStockMovement: "record_operator_stock_movement",
+  completeStockOpname: "record_operator_stock_count",
   closeDay: "close_daily_reconciliation",
 } as const;
 
@@ -26,6 +29,11 @@ export type CountItem = {
   unit: string;
   systemQuantity: number;
   operatorStockUnit?: "L" | null;
+};
+export type StockCountPlan = {
+  business_date: string;
+  timezone: string;
+  items: Array<CountItem & { daily: boolean; updatedAt: string }>;
 };
 export type ReceiveItem = { id: string; name: string; unit: string; operatorStockUnit?: "L" | null };
 export type PreparedBatch = { id: string; name: string; remainingMl: number; expired?: boolean };
@@ -40,6 +48,7 @@ type DiscardReason = keyof typeof discardReasons;
 export type OperatorAction =
   | {
       kind: "receive";
+      requestId: string;
       locationId: string;
       itemId: string;
       quantity: number;
@@ -56,6 +65,7 @@ export type OperatorAction =
     }
   | {
       kind: "waste";
+      requestId: string;
       locationId: string;
       itemId: string;
       quantity: number;
@@ -65,6 +75,7 @@ export type OperatorAction =
     }
   | {
       kind: "batch_waste";
+      requestId: string;
       locationId: string;
       batchId: string;
       mlWasted: number;
@@ -97,7 +108,9 @@ export type OperatorAction =
       kind: "stock_opname";
       locationId: string;
       mode: "daily" | "full";
-      counts: Array<{ itemId: string; physicalQuantity: number }>;
+      businessDate: string;
+      requestId: string;
+      counts: Array<{ itemId: string; physicalQuantity: number; expectedQuantity: number; updatedAt: string }>;
       note: string;
     }
   | {
@@ -126,6 +139,7 @@ type Props = {
   locationId: string;
   recipeVersions: RecipeVersionOption[];
   countItems?: CountItem[];
+  countPlan?: StockCountPlan | null;
   receiveItems?: ReceiveItem[];
   preparedBatches?: PreparedBatch[];
   drinkStock?: DrinkStock[];
@@ -162,9 +176,9 @@ const actionDetails: Record<ActionKind, { title: string; detail: string; summary
   close: { title: "Tutup hari", detail: "Cocokkan uang tunai dan laporan QRIS hari ini.", summary: "Cocokkan tunai dan QRIS" },
 };
 
-function todayInJakarta() {
+function localBusinessDate(timeZone = "Asia/Jakarta") {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
   }).formatToParts(new Date()).map((part) => [part.type, part.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
@@ -240,6 +254,7 @@ export function OperatorActions({
   locationId,
   recipeVersions,
   countItems = [],
+  countPlan,
   receiveItems = [],
   preparedBatches = [],
   drinkStock = [],
@@ -256,13 +271,37 @@ export function OperatorActions({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const dialogTitleRef = useRef<HTMLHeadingElement>(null);
   const pendingRef = useRef(false);
+  const stockActor = useStockActor();
+  const stockPrefix = stockActor ? stockStoragePrefix(stockActor, locationId) : null;
+  const [savedStock, setSavedStock] = useState<PendingStockMovement | null>(null);
+  const acceptsStock = visibleKinds.includes("receive") || visibleKinds.includes("waste");
+  const stockForm = active === "receive" || active === "waste";
+  const recoveringStock = stockForm && Boolean(savedStock);
+  useEffect(() => {
+    if (!stockPrefix || !acceptsStock) return;
+    const read = () => {
+      try { setSavedStock(readPendingStock(stockPrefix, locationId)); }
+      catch { /* Retrying in the form explains storage errors before a write. */ }
+    };
+    read();
+    window.addEventListener("storage", read);
+    window.addEventListener("focus", read);
+    return () => {
+      window.removeEventListener("storage", read);
+      window.removeEventListener("focus", read);
+    };
+  }, [acceptsStock, stockPrefix, locationId]);
   const productionAttempt = useRef<{ signature: string; requestId: string } | null>(null);
   const adjustmentAttempt = useRef<{ signature: string; requestId: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [wasteTarget, setWasteTarget] = useState<"inventory" | "batch">("inventory");
   const [countedValues, setCountedValues] = useState<Record<string, string>>({});
-  const [countSnapshot, setCountSnapshot] = useState<CountItem[]>([]);
+  const [countPlanSnapshot, setCountPlanSnapshot] = useState<StockCountPlan | null>(null);
+  const [countMode, setCountMode] = useState<"daily" | "full">("daily");
+  const [emptyChecked, setEmptyChecked] = useState(false);
+  const countAttempt = useRef<{ signature: string; requestId: string } | null>(null);
+  const countSnapshot = countPlanSnapshot?.items.filter((item) => countMode === "full" || item.daily) ?? [];
   const [selectedReceiveId, setSelectedReceiveId] = useState("");
   const [receiveEntryUnit, setReceiveEntryUnit] = useState<EntryUnit>("base");
   const [receiveAmount, setReceiveAmount] = useState("");
@@ -276,7 +315,7 @@ export function OperatorActions({
   const [discardReason, setDiscardReason] = useState<DiscardReason | "">("");
   const [adjustmentItem, setAdjustmentItem] = useState<CountItem | null>(null);
   const [adjustmentValue, setAdjustmentValue] = useState("");
-  const [businessDate, setBusinessDate] = useState(todayInJakarta);
+  const [businessDate, setBusinessDate] = useState(() => localBusinessDate());
   const [reconciliationValues, setReconciliationValues] = useState({ opening: 0, cash: 0, qris: 0, other: 0, refund: 0 });
   const [reconciliationEntered, setReconciliationEntered] = useState({ cash: false, qris: false });
   const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
@@ -331,8 +370,18 @@ export function OperatorActions({
   function openAction(kind: ActionKind) {
     if (pendingRef.current) return;
     setFeedback(null);
+    if (stockPrefix && (kind === "receive" || kind === "waste")) {
+      try { setSavedStock(readPendingStock(stockPrefix, locationId)); }
+      catch {
+        setFeedback({ tone: "error", message: "Penyimpanan perangkat belum bisa diakses. Aktifkan penyimpanan di browser lalu coba lagi." });
+        return;
+      }
+    }
     setCountedValues({});
-    setCountSnapshot(countItems.map((item) => ({ ...item })));
+    setCountPlanSnapshot(kind === "count" ? countPlan ?? null : null);
+    setCountMode("daily");
+    setEmptyChecked(false);
+    countAttempt.current = null;
     setSelectedReceiveId("");
     setReceiveEntryUnit("base");
     setReceiveAmount("");
@@ -349,7 +398,7 @@ export function OperatorActions({
       ? { id: defaultDrink.recipe_id, name: defaultDrink.name, unit: "batch", systemQuantity: defaultDrink.batch_count }
       : kind === "adjust_ingredient" && ingredientItems.length === 1 ? ingredientItems[0] : null);
     setWasteTarget("inventory");
-    setBusinessDate(cashDay?.businessDate ?? todayInJakarta());
+    setBusinessDate(cashDay?.businessDate ?? countPlan?.business_date ?? localBusinessDate());
     setReconciliationValues({ opening: cashDay?.openingCash ?? 0, cash: 0, qris: 0, other: 0, refund: 0 });
     setReconciliationEntered({ cash: false, qris: false });
     setActive(kind);
@@ -384,8 +433,37 @@ export function OperatorActions({
     pendingRef.current = true;
     setPending(true);
     setFeedback(null);
+    let stockSent = false;
     try {
       let serverMessage: string | undefined;
+      if (stockMovementAction(action)) {
+        if (!stockPrefix && !onAction) throw new Error("Masuk kembali sebelum mencatat stok.");
+        if (stockPrefix) {
+          let previous: PendingStockMovement | null = null;
+          try {
+            previous = readPendingStock(stockPrefix, locationId);
+            if (previous && previous.action.requestId !== action.requestId) {
+              setSavedStock(previous);
+              setFeedback({ tone: "neutral", message: "Pastikan pencatatan sebelumnya selesai lebih dulu." });
+              return;
+            }
+            if (!previous) {
+              const item = action.kind === "receive"
+                ? receiveItems.find((entry) => entry.id === action.itemId)
+                : action.kind === "waste" ? countItems.find((entry) => entry.id === action.itemId) : null;
+              const label = action.kind === "batch_waste"
+                ? `${preparedBatches.find((batch) => batch.id === action.batchId)?.name ?? "Minuman"} · ${formatQuantity(action.mlWasted)} mL`
+                : `${item?.name ?? "Stok"} · ${item ? litersNumber.format(stockDisplayQuantity(item, action.quantity)) + " " + stockDisplayUnit(item) : formatQuantity(action.quantity)}`;
+              previous = { action, label };
+              rememberStock(stockPrefix, previous);
+            }
+          } catch {
+            throw new Error("Pencatatan belum dikirim. Aktifkan penyimpanan di browser lalu coba lagi.");
+          }
+          setSavedStock(previous);
+        }
+        stockSent = true;
+      }
       if (onAction) {
         const result = await onAction(action);
         if (!result.ok)
@@ -402,26 +480,19 @@ export function OperatorActions({
           },
         );
         if (error) throw error;
-      } else if (action.kind === "receive") {
-        const { error } = await createClient().rpc(
-          OPERATOR_RPC.receiveInventory,
-          {
-            p_location_id: action.locationId,
-            p_item_id: action.itemId,
-            p_quantity: action.quantity,
-            p_reference: action.reference || null,
-            p_note: action.note || null,
-          },
-        );
-        if (error) throw error;
-      } else if (action.kind === "waste") {
-        const { error } = await createClient().rpc(OPERATOR_RPC.recordWaste, {
+      } else if (stockMovementAction(action)) {
+        const { data, error } = await createClient().rpc(OPERATOR_RPC.recordStockMovement, {
           p_location_id: action.locationId,
-          p_item_id: action.itemId,
-          p_quantity: action.quantity,
-          p_note: `${action.reason}${action.note ? ` · ${action.note}` : ""}`,
+          p_request_id: action.requestId,
+          p_kind: action.kind,
+          p_expected_actor_id: stockActor,
+          p_subject_id: action.kind === "batch_waste" ? action.batchId : action.itemId,
+          p_quantity: action.kind === "batch_waste" ? action.mlWasted : action.quantity,
+          p_reference: action.kind === "receive" ? action.reference || null : null,
+          p_note: action.kind === "receive" ? action.note || null : [action.reason, action.note].filter(Boolean).join(" · "),
         });
         if (error) throw error;
+        if (typeof data !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data)) throw new Error("Konfirmasi stok belum diterima.");
       } else if (action.kind === "discard_batches") {
         const { data, error } = await createClient().rpc(OPERATOR_RPC.discardRemainingBatches, {
           p_location_id: action.locationId,
@@ -451,23 +522,19 @@ export function OperatorActions({
           p_request_id: action.requestId,
         });
         if (error) throw error;
-      } else if (action.kind === "batch_waste") {
-        const { error } = await createClient().rpc("record_batch_waste", {
-          p_location_id: action.locationId,
-          p_batch_id: action.batchId,
-          p_ml_wasted: action.mlWasted,
-          p_note: `${action.reason}${action.note ? ` · ${action.note}` : ""}`,
-        });
-        if (error) throw error;
       } else if (action.kind === "stock_opname") {
         const { error } = await createClient().rpc(
           OPERATOR_RPC.completeStockOpname,
           {
             p_location_id: action.locationId,
             p_mode: action.mode,
+            p_business_date: action.businessDate,
+            p_request_id: action.requestId,
             p_lines: action.counts.map((count) => ({
               item_id: count.itemId,
               physical_quantity: count.physicalQuantity,
+              expected_quantity: count.expectedQuantity,
+              expected_updated_at: count.updatedAt,
             })),
             p_note: action.note || null,
           },
@@ -503,6 +570,10 @@ export function OperatorActions({
         stock_opname: "Stok opname berhasil disimpan.",
         close_day: "Rekonsiliasi harian berhasil disimpan.",
       };
+      if (stockPrefix && stockMovementAction(action)) {
+        forgetStock(stockPrefix, action.requestId);
+        setSavedStock(null);
+      }
       const successMessage = serverMessage ?? messages[action.kind];
       setFeedback({ tone: "success", message: successMessage });
       setActive(null);
@@ -519,7 +590,23 @@ export function OperatorActions({
             ? error.message
             : "Terjadi kesalahan. Coba lagi.";
       let userMessage = message;
-      if (message.includes("stock changed")) {
+      if (stockSent && stockPrefix && stockMovementAction(action)) {
+        const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
+        if (message.includes("not authorized") || message.includes("stock account changed") ||
+            code === "PGRST301" || code === "42501") {
+          userMessage = "Masuk kembali dengan akun yang membuat pencatatan ini untuk memastikan statusnya.";
+        } else if (code === "P0001" || code.startsWith("22") || code.startsWith("23")) {
+          try { forgetStock(stockPrefix, action.requestId); setSavedStock(null); } catch { /* Replaying remains safe. */ }
+          if (message.includes("insufficient")) userMessage = "Stok yang tersedia lebih sedikit dari jumlah terbuang. Periksa jumlahnya.";
+          else if (message.includes("not active")) userMessage = "Akses gerobak sudah berubah. Masuk kembali untuk memeriksa stok.";
+          else userMessage = "Pencatatan ditolak. Periksa item dan jumlahnya, lalu coba lagi.";
+        } else {
+          userMessage = "Konfirmasi stok belum diterima. Setelah sinyal kembali, lanjutkan pencatatan yang sama.";
+        }
+      } else if (message.includes("stock count day") || message.includes("stock changed after count")) {
+        userMessage = message.includes("stock changed") ? "Stok berubah setelah dihitung. Kembali dan hitung stok harian lagi sebelum tutup hari." : "Hari operasional sudah berganti atau sudah ditutup. Kembali lalu periksa tanggal terbaru.";
+        try { await onCommitted?.(); } catch { /* Keep the conflict visible. */ }
+      } else if (message.includes("stock changed")) {
         userMessage = "Stok baru saja berubah. Tutup lalu buka lagi formulir untuk mencocokkan jumlah terbaru.";
         try { await onCommitted?.(); } catch { /* Keep the stock conflict visible. */ }
       } else if (message.includes("insufficient inventory for recipe item") ||
@@ -563,6 +650,7 @@ export function OperatorActions({
     }
     void commit({
       kind: "receive",
+      requestId: crypto.randomUUID(),
       locationId,
       itemId,
       quantity: converted.quantity,
@@ -668,6 +756,7 @@ export function OperatorActions({
       }
       void commit({
         kind: "batch_waste",
+        requestId: crypto.randomUUID(),
         locationId,
         batchId: batch.id,
         mlWasted: converted.quantity,
@@ -688,6 +777,7 @@ export function OperatorActions({
     }
     void commit({
       kind: "waste",
+      requestId: crypto.randomUUID(),
       locationId,
       itemId: item.id,
       quantity: converted.quantity,
@@ -699,13 +789,15 @@ export function OperatorActions({
   function countSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    if (!countSnapshot.length || countSnapshot.some((item) => !String(form.get(`count:${item.id}`) ?? "").trim())) {
+    if (!countPlanSnapshot || (!countSnapshot.length && !emptyChecked) || countSnapshot.some((item) => !String(form.get(`count:${item.id}`) ?? "").trim())) {
       setFeedback({ tone: "error", message: "Hitung dan isi setiap item. Masukkan 0 hanya jika item sudah dihitung dan habis." });
       return;
     }
     const counts = countSnapshot.map((item) => ({
       itemId: item.id,
       physicalQuantity: stockBaseQuantity(item, Number(form.get(`count:${item.id}`))),
+      expectedQuantity: item.systemQuantity,
+      updatedAt: item.updatedAt,
     }));
     if (
       counts.some(
@@ -722,12 +814,17 @@ export function OperatorActions({
       });
       return;
     }
+    const note = String(form.get("note") || "");
+    const signature = JSON.stringify([locationId, countPlanSnapshot.business_date, countMode, counts, note]);
+    if (countAttempt.current?.signature !== signature) countAttempt.current = { signature, requestId: crypto.randomUUID() };
     void commit({
       kind: "stock_opname",
+      businessDate: countPlanSnapshot.business_date,
+      requestId: countAttempt.current.requestId,
       locationId,
-      mode: String(form.get("mode")) === "full" ? "full" : "daily",
+      mode: countMode,
       counts,
-      note: String(form.get("note") || ""),
+      note,
     });
   }
   function closeSubmit(event: FormEvent<HTMLFormElement>) {
@@ -745,7 +842,7 @@ export function OperatorActions({
       "otherCashIn",
       "cashRefund",
     ].map(readMoney);
-    const activeDate = cashDay?.businessDate ?? todayInJakarta();
+    const activeDate = localBusinessDate(cashDay?.timezone ?? countPlan?.timezone);
     if (businessDate !== activeDate || String(form.get("businessDate")) !== businessDate) {
       setFeedback({ tone: "error", message: "Tanggal operasional sudah berganti. Tutup formulir dan muat ulang halaman sebelum tutup hari." });
       return;
@@ -799,7 +896,7 @@ export function OperatorActions({
     (active === "discard" && (!selectedDiscardIds.length || !discardReason)) ||
     (adjustmentOpen && (!adjustmentItem || !adjustmentValue.trim())) ||
     (active === "waste" && (wasteTarget === "inventory" ? countItems.length === 0 : preparedBatches.length === 0)) ||
-    (active === "count" && (!countSnapshot.length || completedCounts !== countSnapshot.length));
+    (active === "count" && (!countPlanSnapshot || (!countSnapshot.length && !emptyChecked) || completedCounts !== countSnapshot.length));
 
   return (
     <section className={styles.wrap} aria-label="Aksi operasional">
@@ -817,6 +914,8 @@ export function OperatorActions({
             (kind === "adjust_ingredient" && !ingredientItems.length)
           }>
             <strong>{actionDetails[kind].title}</strong>
+            {savedStock && ((kind === "receive" && savedStock.action.kind === "receive") ||
+              (kind === "waste" && savedStock.action.kind !== "receive")) ? <span>Menunggu konfirmasi</span> : null}
             {actionDetails[kind].summary ? <span>{actionDetails[kind].summary}</span> : null}
           </button>
         ))}
@@ -833,7 +932,9 @@ export function OperatorActions({
             key={active}
             className={styles.form}
             aria-busy={pending}
-            onSubmit={submitActions[active]}
+            onSubmit={recoveringStock && savedStock
+              ? (event) => { event.preventDefault(); void commit(savedStock.action); }
+              : submitActions[active]}
           >
             <div className={styles.formHeader}>
               <button className={styles.back} type="button" disabled={pending} onClick={closeAction}>
@@ -848,7 +949,13 @@ export function OperatorActions({
             {feedback ? (
               <div className={`${styles.feedback} ${feedback.tone === "error" ? styles.error : styles.success}`} role={feedback.tone === "error" ? "alert" : "status"} tabIndex={-1}>{feedback.message}</div>
             ) : null}
-            <fieldset className={styles.fields} disabled={pending}>
+            {recoveringStock && savedStock ? (
+              <div className={styles.reconciliationPreview} role="status">
+                <strong>{savedStock.action.kind === "receive" ? "Stok masuk" : "Stok terbuang"} menunggu konfirmasi</strong>
+                <span>{savedStock.label}</span>
+              </div>
+            ) : null}
+            <fieldset className={styles.fields} disabled={pending || recoveringStock} hidden={recoveringStock}>
               {active === "receive" ? (
                 <>
                   <label>Item yang diterima
@@ -1028,10 +1135,12 @@ export function OperatorActions({
               {active === "count" ? (
                 <>
                   <label>Jenis pemeriksaan
-                    <select name="mode" defaultValue="daily"><option value="daily">Pemeriksaan harian</option><option value="full">Pemeriksaan lengkap</option></select>
+                    <select name="mode" value={countMode} onChange={(event) => { setCountMode(event.target.value === "full" ? "full" : "daily"); setEmptyChecked(false); }}>
+                      <option value="daily">Pemeriksaan harian</option><option value="full">Pemeriksaan lengkap</option>
+                    </select>
                   </label>
-                  <p className={styles.help}>Hitung semua bahan dan kemasan pada daftar ini. Isi 0 jika sudah dihitung dan habis. Kedua jenis pemeriksaan mencatat seluruh item di bawah.</p>
-                  <div className={styles.countProgress} role="status">{completedCounts} dari {countSnapshot.length} item sudah diisi</div>
+                  <p className={styles.help}>{countMode === "daily" ? "Hitung cup, tutup, dan stok yang bergerak hari ini." : "Hitung semua bahan dan kemasan gerobak."} Isi 0 kalau stok fisiknya habis.</p>
+                  {countSnapshot.length > 0 && <div className={styles.countProgress} role="status">{completedCounts} dari {countSnapshot.length} item sudah diisi</div>}
                   <div className={styles.countList}>
                     {countSnapshot.map((item) => {
                       const value = countedValues[item.id] ?? "";
@@ -1044,7 +1153,9 @@ export function OperatorActions({
                         <span className={styles.countInput}><input name={`count:${item.id}`} aria-label={`Jumlah fisik ${item.name} dalam ${unit}`} type="number" min="0" max={stockDisplayQuantity(item, maxIngredientQuantity)} step={wholeUnit(item.unit) ? "1" : item.operatorStockUnit === "L" ? litersEntry.step : "0.001"} inputMode={wholeUnit(item.unit) ? "numeric" : "decimal"} value={value} onChange={(event) => setCountedValues((values) => ({ ...values, [item.id]: event.target.value }))} placeholder="Isi hasil" required /><span>{unit}</span></span>
                       </label>;
                     })}
-                    {!countSnapshot.length ? <p className={styles.help}>Belum ada stok yang dapat dihitung untuk gerobak ini.</p> : null}
+                    {!countPlanSnapshot ? <p role="alert">Daftar hitung belum tersedia. Kembali lalu muat ulang.</p> : !countSnapshot.length ? (
+                      <label><span>Daftar hitung kosong.</span><span><input type="checkbox" checked={emptyChecked} onChange={(event) => setEmptyChecked(event.target.checked)} /> Saya sudah memeriksa gerobak dan tidak ada item untuk dihitung.</span></label>
+                    ) : null}
                   </div>
                   <p className={styles.help}>Selisih di layar memakai stok saat formulir dibuka. Sistem memeriksa stok terbaru saat menyimpan.</p>
                   <label>Catatan pemeriksaan <span className={styles.optional}>(opsional)</span><textarea name="note" rows={2} maxLength={1000} /></label>
@@ -1053,7 +1164,7 @@ export function OperatorActions({
 
               {active === "close" ? (
                 <>
-                  <label>Tanggal operasional (WIB)<input name="businessDate" type="date" value={businessDate} readOnly aria-describedby="close-date-help" required /></label>
+                  <label>Tanggal operasional gerobak<input name="businessDate" type="date" value={businessDate} readOnly aria-describedby="close-date-help" required /></label>
                   <p className={styles.help} id="close-date-help">{cashDay ? "Tanggal dan modal mengikuti catatan buka hari. Uang masuk dan pengeluaran diambil dari catatan kas gerobak." : "Formulir ini khusus hari ini agar sesuai dengan angka penjualan yang ditampilkan. Hubungi admin untuk meninjau hari sebelumnya."}</p>
                   <div className={styles.moneyGrid}>
                     <label>Modal tunai awal (Rp)<input name="openingCash" type="number" min="0" step="1" inputMode="numeric" value={cashDay?.openingCash ?? reconciliationValues.opening} readOnly={Boolean(cashDay)} onChange={(event) => setReconciliationValues((value) => ({ ...value, opening: Number(event.target.value) || 0 }))} required /></label>
@@ -1077,7 +1188,7 @@ export function OperatorActions({
               ) : null}
             </fieldset>
             <div className={styles.formFooter}>
-              <button className={styles.primary} type="submit" disabled={cannotSubmit}>{pending ? "Menyimpan…" : submitLabels[active]}</button>
+              <button className={styles.primary} type="submit" disabled={recoveringStock ? pending : cannotSubmit}>{pending ? "Menyimpan…" : recoveringStock ? "Lanjutkan pencatatan" : submitLabels[active]}</button>
             </div>
             {pending ? <p className={styles.help} role="status">Tunggu sampai penyimpanan selesai sebelum menutup formulir.</p> : null}
           </form>

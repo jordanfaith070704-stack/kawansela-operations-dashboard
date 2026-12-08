@@ -114,3 +114,5 @@
     max-width: 120px;
   }
 }
+
+.correction { margin:5px 0 0; color:#4d513e; font-size:12px; overflow-wrap:anywhere; }

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { DashboardShell } from "./dashboard-shell";
+import { StockActorProvider } from "./stock-movement-pending";
 import { ForcePasswordChange } from "./force-password-change";
 
 export default async function Dashboard() {
@@ -47,19 +48,21 @@ export default async function Dashboard() {
       </main>
     );
   return (
-    <DashboardShell
-      master={master}
-      operatorId={master ? undefined : claims.claims.sub}
-      locationTimeZone={master ? undefined : location?.timezone}
-      locationId={master ? null : (location?.id ?? null)}
-      locationName={
-        master ? "Kawansela Master" : (location?.name ?? "Lokasi Kawansela")
-      }
-      locationMeta={
-        master
-          ? "Standar pusat · seluruh jaringan"
-          : `${location?.city ?? ""} · ${location?.code ?? ""}`
-      }
-    />
+    <StockActorProvider actorId={claims.claims.sub}>
+      <DashboardShell
+        master={master}
+        operatorId={master ? undefined : claims.claims.sub}
+        locationTimeZone={master ? undefined : location?.timezone}
+        locationId={master ? null : (location?.id ?? null)}
+        locationName={
+          master ? "Kawansela Master" : (location?.name ?? "Lokasi Kawansela")
+        }
+        locationMeta={
+          master
+            ? "Standar pusat · seluruh jaringan"
+            : `${location?.city ?? ""} · ${location?.code ?? ""}`
+        }
+      />
+    </StockActorProvider>
   );
 }

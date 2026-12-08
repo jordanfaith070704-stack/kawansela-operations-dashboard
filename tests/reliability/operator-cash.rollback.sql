@@ -95,8 +95,12 @@ begin
     perform public.close_daily_reconciliation(v_location,v_today,100000,258000,40000,0,7000,'Test close');
     raise exception 'FAILED: expected stock opname prerequisite';
   exception when others then if sqlerrm not like '%stock opname wajib%' then raise; end if; end;
-  insert into public.stock_counts(location_id,mode,counted_at,created_by)
-    values(v_location,'daily',clock_timestamp(),v_user);
+  select public.get_operator_count_plan(v_location) into v_day;
+  perform public.record_operator_stock_count(v_location,v_today,'daily',(
+    select coalesce(jsonb_agg(jsonb_build_object('item_id',i->'id','physical_quantity',i->'systemQuantity',
+      'expected_quantity',i->'systemQuantity','expected_updated_at',i->'updatedAt')),'[]'::jsonb)
+    from jsonb_array_elements(v_day->'items') i where (i->>'daily')::boolean
+  ),gen_random_uuid());
   begin
     perform public.close_daily_reconciliation(v_location,v_today,99999,258000,40000,0,7000,'Wrong opening');
     raise exception 'FAILED: expected saved opening match';

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import type { MasterCartSection } from "./location-detail";
 import { LocationWizard } from "./location-wizard";
 import { OperatorMenuPrices } from "./operator-menu-prices";
 import { OperatorHome } from "./operator-home";
@@ -29,6 +30,8 @@ type DashboardSubview = {
   recipeId?: string;
   masterCatalog?: "items";
   masterLocationId?: string;
+  masterCartSection?: MasterCartSection;
+  masterCloseDate?: string;
 };
 type DashboardRoute = DashboardSubview & { view: string; parent?: DashboardRoute };
 
@@ -182,6 +185,8 @@ export function DashboardShell({
         ) : null}
         {isMaster && active === "Ringkasan" ? (
           <MasterOverview
+            onOpenCart={(id, section, closeDate) => openChild("Lokasi", { masterLocationId: id, masterCartSection: section, masterCloseDate: closeDate })}
+            onOpenLocations={() => openChild("Lokasi")}
             onOpenAccounts={() => openChild("Pengaturan Akun")}
             onOpenInventory={() => openChild("Katalog", { masterCatalog: "items" })}
           />
@@ -190,7 +195,7 @@ export function DashboardShell({
         ) : isMaster && active === "Laporan & Audit" ? (
           <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
         ) : isMaster && active === "Lokasi" ? (
-          <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId}
+          <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId} initialSection={route.masterCartSection} closeDate={route.masterCloseDate}
             onBack={parent ? goBack : undefined} backLabel={parent?.view} />
         ) : isMaster && active === "Pengaturan Akun" ? (
           <AccountSettings onBack={parent ? goBack : undefined} onManageLocations={() => openChild("Lokasi")} />

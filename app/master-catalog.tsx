@@ -81,6 +81,27 @@ function unitCost(item: Item) {
   return item.operator_stock_unit === "L" ? Math.round(Number(item.standard_unit_cost) * 1000) : Number(item.standard_unit_cost);
 }
 
+const cupAndLid = [
+  { sku: "CUP-12OZ", label: "Cup 12 oz" },
+  { sku: "LID-12OZ", label: "Tutup 12 oz" },
+];
+
+function missingPrices(items: Item[], ingredientIds: Set<string>) {
+  const missing = items.filter((item) => ingredientIds.has(item.id) && item.operator_stock_tracked && !(Number(item.standard_unit_cost) > 0)).map((item) => item.name);
+  for (const { sku, label } of cupAndLid) {
+    const item = items.find((entry) => entry.sku === sku && entry.category === "packaging");
+    if (!item || !(Number(item.standard_unit_cost) > 0)) missing.push(item?.name ?? label);
+  }
+  return missing;
+}
+
+function IngredientPrice({ item }: { item: Item }) {
+  if (!item.operator_stock_tracked) return <>Tidak dihitung</>;
+  const cost = unitCost(item);
+  if (!(cost > 0)) return <>Belum diisi</>;
+  return <>{itemMoney.format(cost)}<small>per {unitLabel(itemUnit(item))}</small></>;
+}
+
 function skuForName(name: string) {
   return name.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
 }
@@ -128,14 +149,17 @@ export function MasterCatalog({
   const [editingItemId, setEditingItemId] = useState("");
   const [itemDraft, setItemDraft] = useState<ItemDraft>(emptyItemDraft);
   const [itemSearch, setItemSearch] = useState("");
+  const [onlyMissingPrice, setOnlyMissingPrice] = useState(false);
   const focusedItems = initialTab === "items";
   const editingStockItem = tab !== "recipes" && Boolean(editingItemId);
   const previouslyEditingStockItem = useRef(false);
   const itemEditorHeading = useRef<HTMLHeadingElement>(null);
   const itemListHeading = useRef<HTMLHeadingElement>(null);
   const currentItem = items.find((item) => item.id === editingItemId);
+  const requiredPackaging = cupAndLid.some((item) => item.sku === currentItem?.sku);
+  const unpricedCount = items.filter((item) => item.operator_stock_tracked && !(Number(item.standard_unit_cost) > 0)).length;
   const itemSearchText = itemSearch.trim().toLocaleLowerCase("id-ID");
-  const matchingItems = items.filter((item) => `${item.name} ${item.sku}`.toLocaleLowerCase("id-ID").includes(itemSearchText));
+  const matchingItems = items.filter((item) => (!onlyMissingPrice || (item.operator_stock_tracked && !(Number(item.standard_unit_cost) > 0))) && `${item.name} ${item.sku}`.toLocaleLowerCase("id-ID").includes(itemSearchText));
   const [notice, setNotice] = useState<Notice>(null);
   const [draft, setDraft] = useState<{
     name: string;
@@ -564,14 +588,30 @@ export function MasterCatalog({
 
   function recipeCosts(recipe: Recipe) {
     const version = latestVersion(recipe);
-    if (!version) return { batch: 0, packaging: 0, cup: 0, profit: Number(recipe.selling_price), margin: 100 };
-    const batch = version.recipe_version_lines.reduce((total, line) => total + Number(line.quantity) * Number(line.inventory_items?.standard_unit_cost ?? 0), 0);
-    const servings = version.batch_ml / version.serving_ml;
-    const packaging = items.filter((item) => item.category === "packaging" && ["CUP-12OZ", "LID-12OZ"].includes(item.sku)).reduce((total, item) => total + Number(item.standard_unit_cost), 0);
-    const cup = batch / servings + packaging;
-    const profit = Number(recipe.selling_price) - cup;
-    return { batch, packaging, cup, profit, margin: Number(recipe.selling_price) > 0 ? (profit / Number(recipe.selling_price)) * 100 : 0 };
+    if (!version || !version.recipe_version_lines.length || version.serving_ml <= 0 || version.batch_ml <= 0) return null;
+    const ingredientIds = new Set(version.recipe_version_lines.map((line) => line.item_id));
+    if (missingPrices(items, ingredientIds).length || version.recipe_version_lines.some((line) => !line.inventory_items)) return null;
+    const batch = version.recipe_version_lines.reduce((total, line) => {
+      const item = items.find((entry) => entry.id === line.item_id);
+      return total + (item?.operator_stock_tracked ? Number(line.quantity) * Number(item.standard_unit_cost) : 0);
+    }, 0);
+    const perGlass = batch / (version.batch_ml / version.serving_ml);
+    const packaging = items.filter((item) => item.category === "packaging" && cupAndLid.some((entry) => entry.sku === item.sku)).reduce((total, item) => total + Number(item.standard_unit_cost), 0);
+    const cup = perGlass + packaging;
+    const price = Number(recipe.selling_price);
+    const profit = price - cup;
+    return { batch, perGlass, packaging, cup, profit, margin: price > 0 ? profit / price * 100 : null };
   }
+
+  const selectedCosts = selectedRecipe && recipeCosts(selectedRecipe);
+  const draftQuantities = creatingRecipe ? newDraft.quantities : draft.quantities;
+  const draftIngredients = new Set(Object.keys(draftQuantities).filter((id) => Number(draftQuantities[id]) > 0));
+  const pendingPrices = draftIngredients.size ? missingPrices(items, draftIngredients) : [];
+  const priceNotice = pendingPrices.length > 0 && (
+    <p className={styles.priceNotice} role="status">
+      <strong>Harga modal belum lengkap</strong> {pendingPrices.join(", ")}. Isi harga di Bahan &amp; kemasan sebelum produksi agar biaya batch tercatat lengkap.
+    </p>
+  );
 
   return (
     <section className={styles.catalog} aria-label="Master katalog">
@@ -639,8 +679,9 @@ export function MasterCatalog({
               <strong>+ Resep baru</strong>
               <span>Terbitkan versi pertama</span>
             </button>
-            {recipes.map((recipe) => (
-              <div className={styles.recipeCard} key={recipe.id}>
+            {recipes.map((recipe) => {
+              const costs = recipeCosts(recipe);
+              return <div className={styles.recipeCard} key={recipe.id}>
                 <button
                   type="button"
                   onClick={() => {
@@ -655,9 +696,9 @@ export function MasterCatalog({
                 >
                   <strong>{recipe.name}</strong>
                   <span>
-                    {money.format(recipeCosts(recipe).cup)} COGS/cup
+                    {costs ? `${money.format(costs.cup)} modal/gelas` : "Harga modal belum lengkap"}
                   </span>
-                  <small>{money.format(Number(recipe.selling_price))} · margin {number.format(recipeCosts(recipe).margin)}%</small>
+                  <small>{money.format(Number(recipe.selling_price))}{costs?.margin != null ? ` · margin ${number.format(costs.margin)}%` : ""}</small>
                 </button>
                 <button
                   type="button"
@@ -666,8 +707,8 @@ export function MasterCatalog({
                 >
                   Edit nama
                 </button>
-              </div>
-            ))}
+              </div>;
+            })}
             {!loading && !recipes.length ? (
               <p className={styles.muted}>
                 Belum ada resep. Pilih “Resep baru”.
@@ -679,6 +720,7 @@ export function MasterCatalog({
               <div className={styles.loading}>Memuat Resep Master…</div>
             ) : creatingRecipe ? (
               <form className={styles.editor} onSubmit={createRecipe}>
+                <button type="button" className={styles.backButton} disabled={saving} onClick={() => setSelectedRecipeId("")}>← Kembali ke daftar resep</button>
                 <div className={styles.editorHead}>
                   <div>
                     <div className={styles.eyebrow}>RESEP BARU</div>
@@ -713,7 +755,7 @@ export function MasterCatalog({
                       }
                       type="number"
                       min="0"
-                      step="500"
+                      step="1"
                       required
                     />
                   </label>
@@ -775,8 +817,7 @@ export function MasterCatalog({
                               />
                             </td>
                             <td>
-                              {money.format(Number(item.standard_unit_cost))}
-                              <small>per {item.unit}</small>
+                              <IngredientPrice item={item} />
                             </td>
                           </tr>
                         ))}
@@ -785,7 +826,7 @@ export function MasterCatalog({
                 </div>
                 {!items.some((item) => item.category === "ingredient") ? (
                   <p className={styles.muted}>
-                    Tambahkan bahan baku di tab Stok & Pemasok terlebih dahulu.
+                    Tambahkan bahan baku di Bahan &amp; kemasan terlebih dahulu.
                   </p>
                 ) : null}
                 <label className={styles.note}>
@@ -803,6 +844,7 @@ export function MasterCatalog({
                     required
                   />
                 </label>
+                {priceNotice}
                 <div className={styles.formFooter}>
                   <span>
                     1.200 mL per batch · 150 mL per porsi · 8 porsi teoritis.
@@ -820,7 +862,7 @@ export function MasterCatalog({
               </form>
             ) : selectedRecipe && selectedVersion ? (
               <>
-                <button type="button" className={styles.backButton} onClick={() => setSelectedRecipeId("")}>← Semua resep</button>
+                <button type="button" className={styles.backButton} disabled={saving} onClick={() => setSelectedRecipeId("")}>← Kembali ke daftar resep</button>
                 <header className={styles.recipeHeader}>
                   <div>
                     <div className={styles.eyebrow}>
@@ -858,7 +900,7 @@ export function MasterCatalog({
                       </div>
                     )}
                     <p>
-                      1.200 mL per batch · 150 mL per porsi · 8 porsi teoritis.
+                      {number.format(selectedVersion.batch_ml)} mL per batch · {number.format(selectedVersion.serving_ml)} mL per porsi.
                       Publikasi hanya memengaruhi produksi berikutnya.
                     </p>
                   </div>
@@ -874,7 +916,7 @@ export function MasterCatalog({
                     <strong>{selectedVersion.batch_ml} ml</strong>
                   </div>
                   <div>
-                    <span>Serving</span>
+                    <span>Porsi</span>
                     <strong>{selectedVersion.serving_ml} ml</strong>
                   </div>
                   <div>
@@ -888,14 +930,14 @@ export function MasterCatalog({
                     </strong>
                   </div>
                 </div>
-                <section className={styles.costSummary} aria-label="Ringkasan biaya per cup">
-                  <div><span>Biaya bahan / batch</span><strong>{money.format(recipeCosts(selectedRecipe).batch)}</strong></div>
-                  <div><span>Bahan / cup</span><strong>{money.format(recipeCosts(selectedRecipe).batch / (selectedVersion.batch_ml / selectedVersion.serving_ml))}</strong></div>
-                  <div><span>Cup + lid</span><strong>{money.format(recipeCosts(selectedRecipe).packaging)}</strong></div>
-                  <div className={styles.costTotal}><span>Total COGS / cup</span><strong>{money.format(recipeCosts(selectedRecipe).cup)}</strong></div>
-                  <div><span>Laba kotor / cup</span><strong>{money.format(recipeCosts(selectedRecipe).profit)}</strong></div>
-                  <div><span>Margin kotor</span><strong>{number.format(recipeCosts(selectedRecipe).margin)}%</strong></div>
-                </section>
+                {selectedCosts ? <section className={styles.costSummary} aria-label="Ringkasan biaya per cup">
+                  <div><span>Biaya bahan / batch</span><strong>{money.format(selectedCosts.batch)}</strong></div>
+                  <div><span>Bahan / cup</span><strong>{money.format(selectedCosts.perGlass)}</strong></div>
+                  <div><span>Cup + lid</span><strong>{money.format(selectedCosts.packaging)}</strong></div>
+                  <div className={styles.costTotal}><span>Total COGS / cup</span><strong>{money.format(selectedCosts.cup)}</strong></div>
+                  <div><span>Laba kotor / cup</span><strong>{money.format(selectedCosts.profit)}</strong></div>
+                  <div><span>Margin kotor</span><strong>{selectedCosts.margin === null ? "—" : `${number.format(selectedCosts.margin)}%`}</strong></div>
+                </section> : <p className={styles.priceNotice}><strong>Perhitungan modal belum tersedia.</strong> Periksa kelengkapan resep dan harga bahan serta kemasan.</p>}
                 <form className={styles.editor} onSubmit={publish}>
                   <div className={styles.editorHead}>
                     <div>
@@ -931,7 +973,7 @@ export function MasterCatalog({
                         inputMode="decimal"
                         type="number"
                         min="0"
-                        step="500"
+                        step="1"
                         required
                       />
                     </label>
@@ -987,8 +1029,7 @@ export function MasterCatalog({
                                 />
                               </td>
                               <td>
-                                {money.format(Number(item.standard_unit_cost))}
-                                <small>per {item.unit}</small>
+                                <IngredientPrice item={item} />
                               </td>
                             </tr>
                           ))}
@@ -1010,6 +1051,7 @@ export function MasterCatalog({
                       required
                     />
                   </label>
+                  {priceNotice}
                   <div className={styles.formFooter}>
                     <span>
                       Versi {selectedVersion.version + 1} akan dipakai untuk
@@ -1069,7 +1111,7 @@ export function MasterCatalog({
                   <input value={itemDraft.name} onChange={(event) => setItemDraft((current) => ({ ...current, name: event.target.value }))} maxLength={120} disabled={saving} required />
                 </label>
                 <label>Kategori
-                  <select value={itemDraft.category} onChange={(event) => setItemDraft((current) => ({ ...current, category: event.target.value as Item["category"] }))} disabled={saving}>
+                  <select value={itemDraft.category} onChange={(event) => setItemDraft((current) => ({ ...current, category: event.target.value as Item["category"] }))} disabled={saving || requiredPackaging}>
                     <option value="ingredient">Bahan baku</option>
                     <option value="packaging">Kemasan</option>
                   </select>
@@ -1094,7 +1136,7 @@ export function MasterCatalog({
                   <summary>Kode item dan pemasok</summary>
                   <div className={styles.stockEditor}>
                     <label>Kode item (SKU)
-                      <input value={itemDraft.sku} onChange={(event) => setItemDraft((current) => ({ ...current, sku: event.target.value }))} maxLength={80} placeholder={skuForName(itemDraft.name) || "Otomatis dari nama item"} disabled={saving} />
+                      <input value={itemDraft.sku} onChange={(event) => setItemDraft((current) => ({ ...current, sku: event.target.value }))} maxLength={80} placeholder={skuForName(itemDraft.name) || "Otomatis dari nama item"} readOnly={requiredPackaging} disabled={saving} />
                     </label>
                     <label>Pemasok
                       <select value={itemDraft.supplierId} onChange={(event) => setItemDraft((current) => ({ ...current, supplierId: event.target.value }))} disabled={saving}>
@@ -1129,6 +1171,12 @@ export function MasterCatalog({
                     <input type="search" value={itemSearch} onChange={(event) => setItemSearch(event.target.value)} placeholder="Contoh: Susu" />
                   </label>
                 ) : null}
+                {unpricedCount > 0 || onlyMissingPrice ? (
+                  <label className={styles.priceFilter}>
+                    <input type="checkbox" checked={onlyMissingPrice} onChange={(event) => setOnlyMissingPrice(event.target.checked)} />
+                    Harga modal belum diisi ({unpricedCount})
+                  </label>
+                ) : null}
                 {matchingItems.length > 0 ? (
                   <ul className={styles.stockList}>
                     {matchingItems.map((item) => (
@@ -1143,7 +1191,7 @@ export function MasterCatalog({
                     ))}
                   </ul>
                 ) : !catalogError ? (
-                  <p className={styles.stockEmpty}>{loading ? "Memuat bahan dan kemasan…" : itemSearchText ? "Tidak ada item yang cocok." : "Belum ada bahan atau kemasan di katalog."}</p>
+                  <p className={styles.stockEmpty}>{loading ? "Memuat bahan dan kemasan…" : itemSearchText || onlyMissingPrice ? "Tidak ada item yang cocok." : "Belum ada bahan atau kemasan di katalog."}</p>
                 ) : null}
               </section>
               <details className={styles.catalogSuppliers}>

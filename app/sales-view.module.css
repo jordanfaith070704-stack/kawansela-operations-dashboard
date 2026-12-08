@@ -76,7 +76,6 @@
 .receiptLine { display: flex; justify-content: space-between; align-items: start; gap: 12px; padding: 10px 0; font-size: 15px; border-bottom: 1px solid var(--sales-line); }
 .receiptLine span { min-width: 0; }
 .receiptLine strong { font-size: 14px; white-space: nowrap; }
-.masterReceiptCards { display: none; }
 .tableWrap { overflow: auto; overscroll-behavior-inline: contain; margin-top: 16px; border-top: 1px solid var(--sales-line); }
 .table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 14px; }
 .table th { text-align: left; color: var(--sales-muted); font-size: 13px; font-weight: 750; padding: 12px; border-bottom: 1px solid var(--sales-line); }
@@ -141,7 +140,6 @@
   .receiptCard summary { padding: 14px 12px; gap: 9px; }
   .receiptIdentity strong, .receiptAmount strong { font-size: 15px; }
   .receiptIdentity small, .receiptAmount small { font-size: 12px; }
-  .masterReceiptCards { display: grid; }
   .tableWrap { display: none; }
   .productRecapBody { grid-template-columns: 1fr; gap: 12px; }
   .donut { margin: 4px auto; }
@@ -176,3 +174,27 @@
 .reportRefresh { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--sales-muted); }
 .reportRefresh small { font-size: 13px; }
 .reportRefresh button { border: 1px solid var(--sales-line); border-radius: 10px; padding: 9px 12px; background: var(--sales-paper); color: var(--sales-olive); font-weight: 700; }
+
+.tableWrap > summary { padding: 14px 0; font-weight: 700; cursor: pointer; color: var(--sales-olive); }
+.correction { margin-top: 14px; font-size: 14px; overflow-wrap: anywhere; }
+.correction h3 { margin: 0; font-size: 16px; }
+.correction p { line-height: 1.5; margin: 0; }
+.correction button { min-height: 44px; padding: 9px 13px; border: 1px solid var(--sales-line); border-radius: 10px; background: var(--sales-paper); color: var(--sales-olive); font: inherit; font-weight: 700; }
+.correction button:disabled { opacity: .65; }
+.correction button:focus-visible, .correction textarea:focus-visible { outline: 2px solid var(--sales-olive); outline-offset: 2px; }
+.correctionNotice { margin-bottom: 10px !important; font-weight: 650; }
+.correctionUnavailable { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.correctionForm { display: grid; gap: 10px; border-left: 3px solid #c56231; padding: 2px 0 2px 12px; }
+.receiptBody:has(.correctionForm) > .moreHistory { display: none; }
+.correctionForm label { display: grid; gap: 5px; font-weight: 650; }
+.correctionForm textarea { box-sizing: border-box; width: 100%; border: 1px solid #aa9c85; border-radius: 8px; padding: 10px; color: var(--sales-ink); font: inherit; font-size: 16px; }
+.correctionActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.correctionActions button[type="submit"] { background: var(--sales-olive); color: white; border-color: var(--sales-olive); }
+.correctionHistory { margin-top: 12px; }
+.correctionHistory ol { display: grid; gap: 10px; margin: 6px 0 0; padding: 0; list-style: none; }
+.correctionHistory li { display: grid; gap: 3px; }
+.correctionHistory small { color: var(--sales-muted); }
+
+.receiptLookup { display: grid; gap: 8px; margin: 0 0 14px; }
+.receiptLookup > button { min-height: 44px; justify-self: start; border: 1px solid var(--sales-line); border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 700; color: var(--sales-olive); background: var(--sales-paper); overflow-wrap: anywhere; }
+.receiptLookup > p { margin: 0; color: var(--sales-muted); font-size: 14px; }

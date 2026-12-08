@@ -832,3 +832,33 @@
   .stockHeader .stockPrimary { width: 100%; }
   .catalogSuppliers .rowEditor input { min-width: 0; max-width: 100%; }
 }
+
+.priceNotice {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-inline-start: 3px solid var(--brand, #ff6b22);
+  border-radius: 6px;
+  color: var(--ink, #151811);
+  background: #fff0dd;
+  font-size: .88rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.priceNotice strong {
+  display: block;
+}
+.priceFilter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: fit-content;
+  color: var(--ink, #151811);
+  font-size: .9rem;
+  cursor: pointer;
+}
+.priceFilter input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--green, #244d36);
+}

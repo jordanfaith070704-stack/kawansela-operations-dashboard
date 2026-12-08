@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PaymentProfiles } from "./payment-profiles";
-import { LocationDetail } from "./location-detail";
+import { LocationDetail, type MasterCartSection } from "./location-detail";
 import { fetchJson } from "@/lib/fetch-json";
 
 type Location = {
@@ -18,8 +18,10 @@ type Location = {
 
 const locationFields = "id,code,name,city,timezone,is_active,opening_date";
 
-export function LocationWizard({ initialLocationId = null, onBack, backLabel }: {
+export function LocationWizard({ initialLocationId = null, initialSection, closeDate, onBack, backLabel }: {
   initialLocationId?: string | null;
+  initialSection?: MasterCartSection;
+  closeDate?: string;
   onBack?: () => void;
   backLabel?: string;
 }) {
@@ -34,6 +36,7 @@ export function LocationWizard({ initialLocationId = null, onBack, backLabel }: 
       const { response, body } = await fetchJson<{ locations?: Location[] }>("/api/admin/locations");
       if (!response.ok) throw new Error("locations unavailable");
       setLocations(body.locations ?? []);
+      setError("");
     } catch {
       setError("Daftar lokasi belum dapat dimuat. Coba lagi.");
     }
@@ -105,6 +108,8 @@ export function LocationWizard({ initialLocationId = null, onBack, backLabel }: 
       {selectedLocation ? (
         <LocationDetail
           location={selectedLocation}
+          initialSection={initialLocationId === selectedLocation.id ? initialSection : undefined}
+          closeDate={initialLocationId === selectedLocation.id ? closeDate : undefined}
           backLabel={initialLocationId && onBack ? backLabel : undefined}
           onBack={() => {
             if (initialLocationId && onBack) onBack();
@@ -120,7 +125,7 @@ export function LocationWizard({ initialLocationId = null, onBack, backLabel }: 
           {onBack ? <button type="button" className="wizardBack" onClick={onBack}>← Kembali ke {backLabel}</button> : null}
           <h3>Lokasi dan gerobak</h3>
           <p>Pilih lokasi untuk melihat penjualan, stok, dan rekonsiliasi.</p>
-          {error && !open ? <p className="error" role="alert">{error}</p> : null}
+          {error && !open ? <p className="error" role="alert">{error} <button type="button" onClick={() => void load()}>Coba lagi</button></p> : null}
           <button className="primary" type="button" onClick={() => { setError(""); setOpen(true); }}>
             Tambah lokasi
           </button>
