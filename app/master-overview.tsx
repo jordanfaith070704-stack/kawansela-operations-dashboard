@@ -38,8 +38,9 @@ function needsAttention(cart: Cart) {
   return needsCashReview(cart) || !available(cart) || packagingLimitsSales(cart);
 }
 
-export function MasterOverview({ onOpenAccounts, onOpenInventory, onOpenCart, onOpenLocations }: {
+export function MasterOverview({ onOpenAccounts, onAddAccount, onOpenInventory, onOpenCart, onOpenLocations }: {
   onOpenAccounts: () => void;
+  onAddAccount: () => void;
   onOpenInventory: () => void;
   onOpenCart: (id: string, section?: MasterCartSection, closeDate?: string) => void;
   onOpenLocations: () => void;
@@ -93,6 +94,7 @@ export function MasterOverview({ onOpenAccounts, onOpenInventory, onOpenCart, on
         <div><span>Gerobak aktif</span><strong>{carts ? count.format(carts.length) : "—"}</strong></div>
       </section>
       <nav className={styles.shortcuts} aria-label="Pintasan Master">
+        <button type="button" className={styles.addOperator} onClick={onAddAccount}>Tambah operator <span aria-hidden="true">+</span></button>
         <button type="button" onClick={onOpenAccounts}>Kelola akun <span aria-hidden="true">→</span></button>
         <button type="button" onClick={onOpenInventory}>Bahan &amp; kemasan <span aria-hidden="true">→</span></button>
       </nav>

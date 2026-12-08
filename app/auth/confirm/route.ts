@@ -7,10 +7,8 @@ import { supabasePublishableKey, supabaseUrl } from "@/lib/supabase/config";
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const requestedNext = url.searchParams.get("next");
-  const safeNext = requestedNext?.startsWith("/") && !requestedNext.startsWith("//")
-    ? requestedNext
-    : "/";
-  const redirect = new URL(safeNext, url.origin);
+  const candidate = new URL(requestedNext?.startsWith("/") ? requestedNext : "/", url.origin);
+  const redirect = candidate.origin === url.origin ? candidate : new URL("/", url.origin);
   const response = NextResponse.redirect(redirect);
   const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
     cookies: {

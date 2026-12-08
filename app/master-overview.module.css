@@ -67,3 +67,6 @@
  .cart footer button { flex:1; }
 }
 .reviewLink { display:block; min-height:40px; background:transparent; border:0; padding:2px 0; color:#783c16; text-decoration:underline; text-underline-offset:.18em; font-weight:700; cursor:pointer; }
+
+.shortcuts .addOperator { background: var(--brand); border-color: var(--ink); }
+.shortcuts .addOperator span { background: var(--paper); }

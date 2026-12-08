@@ -52,6 +52,7 @@ export function LocationDetail({
   onBack,
   backLabel,
   onArchived,
+  onOpenAccounts,
 }: {
   location: Location;
   initialSection?: MasterCartSection;
@@ -59,6 +60,7 @@ export function LocationDetail({
   onBack: () => void;
   backLabel?: string;
   onArchived: () => void;
+  onOpenAccounts?: () => void;
 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -238,6 +240,7 @@ export function LocationDetail({
         <OperatorOperations key={section} view={section} locationId={location.id} />
       ) : <>
       <nav className={styles.cartActions} aria-label="Operasional gerobak">
+        {onOpenAccounts ? <button type="button" onClick={onOpenAccounts}>Kelola operator</button> : null}
         {(["Struk", "Stok", "Produksi", "Tutup Hari"] as const).map((area) => (
           <button type="button" key={area} onClick={() => openSection(area)}>{area === "Struk" ? "Laporan & struk" : area}</button>
         ))}

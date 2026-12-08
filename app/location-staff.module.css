@@ -6,7 +6,7 @@
   min-width: 0;
 }
 
-.form label { display: grid; gap: 4px; width: 100%; font-weight: 750; }
+.form label, .locationField { display: grid; gap: 4px; width: 100%; font-weight: 750; }
 
 .form input,
 .form select {
@@ -48,3 +48,15 @@
 @media (hover: hover) {
   .primary:hover:not(:disabled) { background: var(--brand2); }
 }
+
+.passwordTools { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.passwordTools button {
+  min-height: 44px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--green);
+  font: 700 .8125rem/1.2 Arial, sans-serif;
+}
+.primary { width: 100%; }

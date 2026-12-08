@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { fetchJson } from "@/lib/fetch-json";
+import type { ManagedAccount } from "./account-settings";
 import styles from "./location-staff.module.css";
 
 type Location = { id: string; code: string; name: string };
@@ -9,19 +10,49 @@ type Location = { id: string; code: string; name: string };
 const createErrors: Record<string, string> = {
   admin_invites_not_configured: "Pembuatan akun belum aktif di server.",
   account_creation_failed: "Akun belum dapat dibuat. Periksa email atau gunakan email lain.",
+  account_creation_unconfirmed: "Pembuatan akun belum terkonfirmasi. Periksa daftar akun sebelum mencoba lagi.",
+  locations_unavailable: "Daftar gerobak belum tersedia. Coba lagi sebentar.",
   assignment_failed: "Akses lokasi gagal disimpan. Coba lagi.",
+  email_already_registered: "Email ini sudah terdaftar. Buka akun yang ada untuk mengatur aksesnya.",
+  location_unavailable: "Gerobak sudah tidak aktif. Kembali ke daftar akun, lalu pilih gerobak aktif.",
+  invalid_account_details: "Periksa nama, email, dan gerobak yang dipilih.",
+  weak_password: "Kata sandi belum memenuhi syarat. Gunakan Saran kata sandi atau buat kata sandi lain.",
   temporary_password_too_short: "Kata sandi sementara minimal 12 karakter.",
   email_and_location_required: "Isi email dan pilih lokasi operator.",
 };
 
-export function LocationStaff({ locations, onCreated, onPendingChange }: {
+export function LocationStaff({ locations, initialLocationId, onCreated, onPendingChange }: {
   locations: Location[];
-  onCreated?: () => void;
+  initialLocationId?: string;
+  onCreated?: (account?: ManagedAccount) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
   const submitting = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [password, setPassword] = useState("");
+  const [revealed, setRevealed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const defaultLocation = locations.find(({ id }) => id === initialLocationId)?.id ?? (locations.length === 1 ? locations[0].id : "");
+
+  function suggestPassword() {
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    setPassword(btoa(String.fromCharCode(...bytes)).replaceAll("/", "-").replaceAll("+", "_") + "K7!");
+    setRevealed(true);
+    setCopied(false);
+  }
+
+  async function copyPassword() {
+    try {
+      await navigator.clipboard.writeText(password);
+      setCopied(true);
+    } catch {
+      const field = passwordInput.current;
+      field?.focus();
+      field?.select();
+    }
+  }
+  const passwordInput = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,8 +64,9 @@ export function LocationStaff({ locations, onCreated, onPendingChange }: {
     setError("");
     onPendingChange?.(true);
     let created = false;
+    let account: ManagedAccount | undefined;
     try {
-      const { response, body } = await fetchJson<{ created?: boolean; error?: string }>("/api/admin/invitations", {
+      const { response, body } = await fetchJson<{ created?: boolean; account?: ManagedAccount; error?: string }>("/api/admin/invitations", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -55,6 +87,7 @@ export function LocationStaff({ locations, onCreated, onPendingChange }: {
         return;
       }
       created = true;
+      account = body.account;
       form.reset();
     } catch {
       setError("Pembuatan akun belum terkonfirmasi. Periksa daftar akun sebelum mencoba lagi.");
@@ -64,7 +97,7 @@ export function LocationStaff({ locations, onCreated, onPendingChange }: {
       onPendingChange?.(false);
     }
 
-    if (created) onCreated?.();
+    if (created) onCreated?.(account);
   }
 
   return (
@@ -73,20 +106,29 @@ export function LocationStaff({ locations, onCreated, onPendingChange }: {
         <input name="displayName" maxLength={120} required />
       </label>
       <label>Email
-        <input name="email" type="email" autoComplete="off" required />
+        <input name="email" type="email" inputMode="email" autoCapitalize="none" autoComplete="off" maxLength={254} required />
       </label>
-      <label>Lokasi gerobak
-        <select name="locationId" required defaultValue={locations.length === 1 ? locations[0].id : ""}>
+      <div className={styles.locationField}>
+        <label htmlFor="new-operator-cart">Lokasi gerobak</label>
+        <select id="new-operator-cart" name="locationId" required defaultValue={defaultLocation}>
           <option value="" disabled>Pilih lokasi</option>
           {locations.map((location) => (
             <option key={location.id} value={location.id}>{location.name} · {location.code}</option>
           ))}
         </select>
-      </label>
+      </div>
       <label>Kata sandi sementara
-        <input name="temporaryPassword" type="password" minLength={12} autoComplete="new-password"
+        <input ref={passwordInput} name="temporaryPassword" type={revealed ? "text" : "password"} minLength={12}
+          autoCapitalize="none" autoComplete="new-password" spellCheck={false}
+          value={password} onChange={(event) => { setPassword(event.target.value); setCopied(false); }}
           placeholder="Minimal 12 karakter" required />
       </label>
+      <div className={styles.passwordTools}>
+        <button type="button" onClick={suggestPassword} disabled={pending}>Saran kata sandi</button>
+        {password ? <button type="button" onClick={() => setRevealed(!revealed)}>{revealed ? "Sembunyikan" : "Lihat"}</button> : null}
+        {password && revealed ? <button type="button" onClick={() => void copyPassword()}>Salin</button> : null}
+      </div>
+      {copied ? <p role="status">Kata sandi disalin.</p> : null}
       <p>Bagikan kata sandi secara pribadi. Operator akan diminta menggantinya saat masuk.</p>
       <details className={styles.advanced}>
         <summary>Peran akun</summary>

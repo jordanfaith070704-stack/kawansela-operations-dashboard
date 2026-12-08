@@ -223,9 +223,8 @@ export async function PATCH(request: NextRequest) {
     const { data, error } = await access.admin.auth.admin.generateLink({
       type: "recovery",
       email: target.user.email,
-      options: { redirectTo: `${origin}/auth/confirm?next=/reset-password` },
     });
-    if (error || !data.properties?.action_link)
+    if (error || !data.properties?.hashed_token)
       return NextResponse.json({ error: "recovery_link_failed" }, { status: 400 });
     await access.admin.from("audit_logs").insert({
       location_id: targetMembership.location_id,
@@ -234,7 +233,11 @@ export async function PATCH(request: NextRequest) {
       entity_type: "auth_user",
       entity_id: userId,
     });
-    return NextResponse.json({ recoveryLink: data.properties.action_link });
+    const recovery = new URL("/auth/confirm", origin);
+    recovery.searchParams.set("token_hash", data.properties.hashed_token);
+    recovery.searchParams.set("type", "recovery");
+    recovery.searchParams.set("next", "/reset-password");
+    return NextResponse.json({ recoveryLink: recovery.href }, { headers: { "Cache-Control": "no-store" } });
   }
 
   return NextResponse.json({ error: "unsupported_action" }, { status: 400 });

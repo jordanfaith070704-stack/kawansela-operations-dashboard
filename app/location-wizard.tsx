@@ -18,14 +18,16 @@ type Location = {
 
 const locationFields = "id,code,name,city,timezone,is_active,opening_date";
 
-export function LocationWizard({ initialLocationId = null, initialSection, closeDate, onBack, backLabel }: {
+export function LocationWizard({ initialLocationId = null, initialSection, closeDate, onOpenAccountsForCart, onBack, backLabel }: {
   initialLocationId?: string | null;
   initialSection?: MasterCartSection;
   closeDate?: string;
+  onOpenAccountsForCart?: (id: string) => void;
   onBack?: () => void;
   backLabel?: string;
 }) {
   const [locations, setLocations] = useState<Location[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -35,7 +37,9 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
     try {
       const { response, body } = await fetchJson<{ locations?: Location[] }>("/api/admin/locations");
       if (!response.ok) throw new Error("locations unavailable");
-      setLocations(body.locations ?? []);
+      if (!Array.isArray(body.locations)) throw new Error("locations unavailable");
+      setLocations(body.locations);
+      setLoaded(true);
       setError("");
     } catch {
       setError("Daftar lokasi belum dapat dimuat. Coba lagi.");
@@ -115,6 +119,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
             if (initialLocationId && onBack) onBack();
             else setSelectedLocation(null);
           }}
+          onOpenAccounts={onOpenAccountsForCart ? () => onOpenAccountsForCart(selectedLocation.id) : undefined}
           onArchived={() => {
             setSelectedLocation(null);
             void load();
@@ -145,7 +150,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
                   </button>
                 ) : null}
               </li>
-            )) : <li>Belum ada lokasi.</li>}
+            )) : !error && <li>{loaded ? "Belum ada lokasi." : "Memuat lokasi…"}</li>}
           </ul>
           {open ? (
             <div className="wizardBackdrop" onMouseDown={() => { if (!pending) setOpen(false); }}>

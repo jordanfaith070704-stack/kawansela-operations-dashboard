@@ -7,7 +7,7 @@ import { fetchJson } from "@/lib/fetch-json";
 import { LocationStaff } from "./location-staff";
 import styles from "./account-settings.module.css";
 
-type Account = {
+export type ManagedAccount = {
   id: string;
   userId: string;
   email: string;
@@ -22,22 +22,22 @@ type Account = {
 type Location = { id: string; code: string; name: string; is_active: boolean };
 type View =
   | { kind: "list" }
-  | { kind: "add" }
+  | { kind: "add"; fromShortcut?: boolean }
   | { kind: "master" }
   | { kind: "operator" | "reset" | "edit"; accountId: string };
 type Message = { tone: "success" | "error"; text: string };
 
 const signInDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 
-function accountLocation(account: Account) {
+function accountLocation(account: ManagedAccount) {
   return account.location ? `${account.location.name} · ${account.location.code}` : "Tanpa lokasi";
 }
 
-function accountRole(account: Account) {
+function accountRole(account: ManagedAccount) {
   return account.role === "location_manager" ? "Penanggung jawab lokasi" : "Operator";
 }
 
-function lastSignIn(account: Account) {
+function lastSignIn(account: ManagedAccount) {
   const date = Date.parse(account.lastSignInAt ?? "");
   return Number.isFinite(date) ? signInDate.format(date) : "Belum pernah masuk";
 }
@@ -54,21 +54,25 @@ function BackButton({ onClick, children, disabled }: {
   );
 }
 
-export function AccountSettings({ onBack, onManageLocations }: {
+export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocations, initialLocationId, initialAdd }: {
   onBack?: () => void;
+  backLabel?: string;
+  initialLocationId?: string;
+  initialAdd?: boolean;
   onManageLocations?: () => void;
 } = {}) {
   const router = useRouter();
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [accounts, setAccounts] = useState<ManagedAccount[] | null>(null);
   const [locations, setLocations] = useState<Location[] | null>(null);
   const [currentEmail, setCurrentEmail] = useState("");
   const [loadError, setLoadError] = useState({ accounts: false, locations: false });
   const [pending, setPending] = useState("");
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
-  const [view, setView] = useState<View>({ kind: "list" });
+  const [view, setView] = useState<View>(initialAdd ? { kind: "add", fromShortcut: true } : { kind: "list" });
   const [recoveryLink, setRecoveryLink] = useState("");
   const [query, setQuery] = useState("");
+  const [cartFilter, setCartFilter] = useState(initialLocationId ?? "");
   const readVersion = useRef(0);
   const writing = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -78,7 +82,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
     const request = ++readVersion.current;
     setLoadError({ accounts: false, locations: false });
     const [accountsResult, locationsResult] = await Promise.allSettled([
-      fetchJson<{ accounts?: Account[]; currentEmail?: string }>("/api/admin/accounts", { cache: "no-store" }),
+      fetchJson<{ accounts?: ManagedAccount[]; currentEmail?: string }>("/api/admin/accounts", { cache: "no-store" }),
       fetchJson<{ locations?: Location[] }>("/api/admin/locations", { cache: "no-store" }),
     ]);
     if (readVersion.current !== request) return;
@@ -92,7 +96,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
       setCurrentEmail(accountsResult.value.body.currentEmail ?? "");
     }
     if (!locationsFailed && locationsResult.status === "fulfilled") {
-      setLocations((locationsResult.value.body.locations ?? []).filter((location) => location.is_active));
+      setLocations(locationsResult.value.body.locations ?? []);
     }
   }, []);
 
@@ -162,7 +166,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
     }
   }
 
-  async function setTemporaryPassword(event: FormEvent<HTMLFormElement>, account: Account) {
+  async function setTemporaryPassword(event: FormEvent<HTMLFormElement>, account: ManagedAccount) {
     event.preventDefault();
     if (!beginWrite("operator")) return;
     const form = event.currentTarget;
@@ -189,7 +193,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
     }
   }
 
-  async function editOperator(event: FormEvent<HTMLFormElement>, account: Account) {
+  async function editOperator(event: FormEvent<HTMLFormElement>, account: ManagedAccount) {
     event.preventDefault();
     if (account.role !== "operator" || !beginWrite("edit")) return;
     const form = new FormData(event.currentTarget);
@@ -241,7 +245,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
     }
   }
 
-  async function generateRecoveryLink(account: Account) {
+  async function generateRecoveryLink(account: ManagedAccount) {
     if (!beginWrite("recovery")) return;
     setRecoveryLink("");
     try {
@@ -273,11 +277,15 @@ export function AccountSettings({ onBack, onManageLocations }: {
   }
 
   const staff = accounts?.filter((account) => account.role !== "master") ?? [];
-  const term = staff.length >= 8 ? query.trim().toLocaleLowerCase("id-ID") : "";
+  const activeLocations = locations?.filter((location) => location.is_active);
+  const term = query.trim().toLocaleLowerCase("id-ID");
   const matchingStaff = staff.filter((account) =>
+    (!cartFilter || account.locationId === cartFilter) &&
     `${account.displayName} ${account.email} ${accountLocation(account)}`.toLocaleLowerCase("id-ID").includes(term));
+  const filteredCart = locations?.find((location) => location.id === cartFilter);
+  const inactiveCart = (account: ManagedAccount) => locations?.some((location) => location.id === account.locationId && !location.is_active);
   const masterAccounts = accounts?.filter((account) => account.role === "master") ?? [];
-  const masterAccount = masterAccounts.find((account) => account.email === currentEmail) ?? masterAccounts[0];
+  const masterAccount = masterAccounts.find((account) => account.email === currentEmail);
   const selected = "accountId" in view ? staff.find((account) => account.id === view.accountId) : undefined;
   const status = message ? (
     <p className={message.tone === "error" ? styles.error : styles.success}
@@ -294,13 +302,25 @@ export function AccountSettings({ onBack, onManageLocations }: {
     <div className={styles.wrap}>
       {view.kind === "list" ? (
         <>
-          {onBack ? <BackButton onClick={onBack}>Kembali ke Ringkasan</BackButton> : null}
+          {onBack ? <BackButton onClick={onBack}>{`Kembali ke ${backLabel}`}</BackButton> : null}
           <section className={styles.panel} aria-labelledby="master-operators-title">
             <header className={styles.panelHead}>
               <h2 ref={heading} tabIndex={-1} id="master-operators-title">Daftar operator</h2>
               <button type="button" className={styles.primary} onClick={() => open({ kind: "add" })}>Tambah operator</button>
             </header>
             {status}
+            {(locations && (locations.length > 1 || cartFilter)) ? (
+              <div className={styles.filter}>
+                <label htmlFor="account-cart-filter">Gerobak</label>
+                <select id="account-cart-filter" value={cartFilter} onChange={(event) => setCartFilter(event.target.value)}>
+                  <option value="">Semua gerobak</option>
+                  {cartFilter && !filteredCart ? <option value={cartFilter}>Gerobak ini</option> : null}
+                  {locations.map((location) => (
+                    <option key={location.id} value={location.id}>{location.name} · {location.code}</option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             {loadError.accounts ? (
               <div className={styles.error} role="alert">
                 <p>Daftar operator belum bisa dimuat.</p>
@@ -310,7 +330,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
               <p>Belum ada akun operator.</p>
             ) : (
               <>
-                {staff.length >= 8 ? (
+                {staff.length > 1 || query ? (
                   <input className={styles.search} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
                     aria-label="Cari operator" placeholder="Cari nama, email, atau gerobak" />
                 ) : null}
@@ -325,14 +345,14 @@ export function AccountSettings({ onBack, onManageLocations }: {
                         </span>
                         <span className={styles.accountLocation}>
                           <strong>{accountLocation(account)}</strong>
-                          <small>{accountRole(account)}</small>
+                          <small>{inactiveCart(account) ? "Gerobak nonaktif" : account.mustChangePassword ? "Perlu ganti kata sandi" : !account.lastSignInAt ? "Belum pernah masuk" : accountRole(account)}</small>
                         </span>
                         <span className={styles.chevron} aria-hidden="true" />
                       </button>
                     </li>
                   ))}
                 </ul>
-                {!matchingStaff.length ? <p>Tidak ada operator yang cocok.</p> : null}
+                {!matchingStaff.length ? <p>{filteredCart && !term ? "Belum ada operator di gerobak ini." : "Tidak ada operator yang cocok."}</p> : null}
               </>
             )}
           </section>
@@ -342,7 +362,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
         </>
       ) : view.kind === "add" ? (
         <>
-          <BackButton onClick={() => open({ kind: "list" })} disabled={creating}>Kembali ke daftar akun</BackButton>
+          <BackButton onClick={view.fromShortcut && onBack ? onBack : () => open({ kind: "list" })} disabled={creating}>{view.fromShortcut && onBack ? `Kembali ke ${backLabel}` : "Kembali ke daftar akun"}</BackButton>
           <section className={styles.panel} aria-labelledby="master-add-title">
             <h2 ref={heading} tabIndex={-1} id="master-add-title">Tambah operator</h2>
             {loadError.locations ? (
@@ -350,19 +370,27 @@ export function AccountSettings({ onBack, onManageLocations }: {
                 <p>Daftar lokasi belum bisa dimuat.</p>
                 <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
               </div>
-            ) : locations === null ? <p role="status">Memuat lokasi…</p> : locations.length === 0 ? (
+            ) : !activeLocations ? <p role="status">Memuat lokasi…</p> : activeLocations.length === 0 ? (
               <div className={styles.empty}>
-                <p>Buat lokasi terlebih dahulu untuk menambahkan operator.</p>
+                <p>Tambah atau aktifkan gerobak sebelum membuat akun operator.</p>
                 {onManageLocations ? (
                   <button type="button" className={styles.secondary} onClick={onManageLocations}>Buka Lokasi</button>
                 ) : null}
               </div>
             ) : (
-              <LocationStaff locations={locations} onPendingChange={setCreating} onCreated={() => {
-                open({ kind: "list" });
-                setMessage({ tone: "success", text: "Akun operator berhasil dibuat." });
-                void load();
-              }} />
+              <LocationStaff locations={activeLocations} initialLocationId={cartFilter} onPendingChange={setCreating}
+                onCreated={(account) => {
+                  if (account) {
+                    setAccounts((previous) => [...(previous ?? []).filter((entry) => entry.id !== account.id), account]);
+                    setQuery("");
+                    setView({ kind: "operator", accountId: account.id });
+                  } else {
+                    setView({ kind: "list" });
+                  }
+                  setMessage({ tone: "success", text: "Akun operator berhasil dibuat." });
+                  void load();
+                }}
+              />
             )}
           </section>
         </>
@@ -419,17 +447,17 @@ export function AccountSettings({ onBack, onManageLocations }: {
                     <p>Daftar lokasi belum bisa dimuat.</p>
                     <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
                   </div>
-                ) : locations === null ? <p role="status">Memuat lokasi…</p> : locations.length ? (
+                ) : !activeLocations ? <p role="status">Memuat lokasi…</p> : activeLocations.length ? (
                   <form className={styles.form} onSubmit={(event) => void editOperator(event, selected)}>
                     <label>Nama operator
                       <input name="displayName" maxLength={120} defaultValue={selected.storedDisplayName ?? ""} required />
                     </label>
                     <label>Lokasi gerobak
                       <select name="locationId" required defaultValue={
-                        locations.some((location) => location.id === selected.locationId) ? selected.locationId ?? "" : ""
+                        activeLocations.some((location) => location.id === selected.locationId) ? selected.locationId ?? "" : ""
                       }>
                         <option value="" disabled>Pilih lokasi</option>
-                        {locations.map((location) => (
+                        {activeLocations.map((location) => (
                           <option key={location.id} value={location.id}>{location.name} · {location.code}</option>
                         ))}
                       </select>
@@ -459,7 +487,7 @@ export function AccountSettings({ onBack, onManageLocations }: {
               <>
                 <dl className={styles.identity}>
                   <div><dt>Email</dt><dd>{selected.email}</dd></div>
-                  <div><dt>Lokasi</dt><dd>{accountLocation(selected)}</dd></div>
+                  <div><dt>Gerobak</dt><dd>{accountLocation(selected)}{inactiveCart(selected) ? " (nonaktif)" : ""}</dd></div>
                   <div><dt>Peran</dt><dd>{accountRole(selected)}</dd></div>
                   <div><dt>Terakhir masuk</dt><dd>{lastSignIn(selected)}</dd></div>
                 </dl>

@@ -119,6 +119,8 @@ export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string)
 
 function labelAction(action: string) {
   if (action === "INSERT") return "Dibuat";
+  if (action === "CREATE_OPERATOR") return "Akun operator dibuat";
+  if (action === "INVITE_OPERATOR") return "Undangan operator dibuat";
   if (action === "UPDATE") return "Diubah";
   if (action === "DELETE") return "Dihapus";
   return action.replaceAll("_", " ");
@@ -133,6 +135,7 @@ function labelEntity(entity: string) {
     stock_counts: "stok opname",
     daily_reconciliations: "tutup hari",
     locations: "lokasi",
+    memberships: "akses gerobak",
     pos_connections: "koneksi POS",
     payment_profiles: "profil pembayaran",
   };

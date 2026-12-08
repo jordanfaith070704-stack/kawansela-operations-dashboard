@@ -32,6 +32,8 @@ type DashboardSubview = {
   masterLocationId?: string;
   masterCartSection?: MasterCartSection;
   masterCloseDate?: string;
+  masterAccountCartId?: string;
+  masterAddAccount?: boolean;
 };
 type DashboardRoute = DashboardSubview & { view: string; parent?: DashboardRoute };
 
@@ -57,7 +59,11 @@ const masterSections = {
   "Laporan & Audit": "LAPORAN & AUDIT",
   "Pengaturan Akun": "PENGATURAN AKUN",
 };
-const masterNav = Object.keys(masterSections);
+const masterNav = Object.keys(masterSections) as Array<keyof typeof masterSections>;
+const masterMobileLabels = {
+  Ringkasan: "Ringkasan", Lokasi: "Gerobak", Katalog: "Katalog",
+  "Laporan & Audit": "Laporan", "Pengaturan Akun": "Akun",
+};
 
 export function DashboardShell({
   master: isMaster,
@@ -108,13 +114,21 @@ export function DashboardShell({
     previousRoute.current = route;
   }, [route, pageTitle]);
 
+  function openAccountsForCart(id: string) {
+    setRoute(previous => ({
+      view: "Pengaturan Akun", masterAccountCartId: id,
+      parent: { ...previous, masterLocationId: id },
+    }));
+    scrollToTop();
+  }
+
   async function signOut() {
     await createClient().auth.signOut();
     router.replace("/login");
     router.refresh();
   }
   return (
-    <div className={`${styles.app} ${!isMaster ? styles.operatorShell : ""}`}>
+    <div className={`${styles.app} ${isMaster ? styles.masterShell : styles.operatorShell}`}>
       <header className={styles.header}>
         <div className={styles.brand}>
           <span aria-label="Kawansela">kawansela<span className={styles.brandDot}>.</span></span>
@@ -135,7 +149,7 @@ export function DashboardShell({
         </nav>}
         {isMaster || !locationId ? (
           <div className={styles.account}>
-            {isMaster ? locationName : null}
+            {isMaster ? <span className={styles.accountName}>{locationName}</span> : null}
             <button className={styles.accountButton} type="button" onClick={signOut}>Keluar</button>
           </div>
         ) : null}
@@ -146,19 +160,6 @@ export function DashboardShell({
           <span>{locationMeta}</span>
         </div>
       ) : null}
-      {isMaster && <nav className={styles.mobileNav} aria-label="Navigasi seluler">
-        {masterNav.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={item === active}
-            className={item === active ? "active" : ""}
-            onClick={() => navigate(item)}
-          >
-            {item}
-          </button>
-        ))}
-      </nav>}
       <main className={styles.main}>
         <div className={styles.pageBar}>
           <div>
@@ -188,6 +189,7 @@ export function DashboardShell({
             onOpenCart={(id, section, closeDate) => openChild("Lokasi", { masterLocationId: id, masterCartSection: section, masterCloseDate: closeDate })}
             onOpenLocations={() => openChild("Lokasi")}
             onOpenAccounts={() => openChild("Pengaturan Akun")}
+            onAddAccount={() => openChild("Pengaturan Akun", { masterAddAccount: true })}
             onOpenInventory={() => openChild("Katalog", { masterCatalog: "items" })}
           />
         ) : isMaster && active === "Katalog" ? (
@@ -196,9 +198,14 @@ export function DashboardShell({
           <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
         ) : isMaster && active === "Lokasi" ? (
           <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId} initialSection={route.masterCartSection} closeDate={route.masterCloseDate}
-            onBack={parent ? goBack : undefined} backLabel={parent?.view} />
+            onOpenAccountsForCart={openAccountsForCart} onBack={parent ? goBack : undefined} backLabel={parent?.view} />
         ) : isMaster && active === "Pengaturan Akun" ? (
-          <AccountSettings onBack={parent ? goBack : undefined} onManageLocations={() => openChild("Lokasi")} />
+          <AccountSettings
+            initialLocationId={route.masterAccountCartId} initialAdd={route.masterAddAccount}
+            onBack={parent ? goBack : undefined}
+            backLabel={parent?.masterLocationId ? "gerobak" : parent?.view}
+            onManageLocations={() => openChild("Lokasi")}
+          />
         ) : !isMaster && !locationId ? (
           <section className={styles.empty}>
             Hubungi Kawansela Master untuk mengatur lokasi akun ini.
@@ -227,6 +234,15 @@ export function DashboardShell({
           />
         ) : null}
       </main>
+      {isMaster && (
+        <nav className={styles.mobileNav} aria-label="Navigasi Master">
+          {masterNav.map((item) => (
+            <button key={item} type="button" aria-current={item === active ? "page" : undefined} onClick={() => navigate(item)}>
+              {masterMobileLabels[item]}
+            </button>
+          ))}
+        </nav>
+      )}
       {!isMaster && locationId ? (
         <OperatorRegisterNavigation active={active} parentTab={parent ? rootView(route) : undefined} onNavigate={navigate} />
       ) : null}

@@ -151,3 +151,20 @@
   .optional:hover { background: var(--bg); }
   .primary:hover:not(:disabled) { background: var(--brand2); }
 }
+
+.filter { display: grid; gap: 4px; max-width: 420px; font-size: .875rem; font-weight: 700; }
+.filter select {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1rem;
+}
+@media (max-width: 550px) {
+  .panelHead .primary { width: 100%; }
+  .actions { display: grid; grid-template-columns: 1fr; }
+}
