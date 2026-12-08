@@ -168,16 +168,6 @@
 .operatorShell .pageBar { flex-direction:row; align-items:center; gap:12px; margin-bottom:16px; }
 .operatorShell .pageBar > div { min-width:0; }
 
-.operatorShell .brand { display: grid; gap: 4px; }
-.operatorLocation {
-  overflow: hidden;
-  color: var(--muted);
-  font: 700 .8125rem/1.25 Arial, Helvetica, sans-serif;
-  letter-spacing: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .operatorBack {
   display: inline-flex;
   align-items: center;

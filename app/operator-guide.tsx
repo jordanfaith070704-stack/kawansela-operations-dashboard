@@ -1,66 +1,33 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { OperatorGuideDemo } from "./operator-guide-demo";
 import styles from "./operator-guide.module.css";
 
-const steps = [
-  {
-    title: "Siapkan stok gerobak",
-    content: <>
-      <p>Bahan, gelas, atau tutup baru datang? Di <strong>Stok → Bahan &amp; kemasan</strong>, pilih <strong>Terima stok</strong>.</p>
-      <p>Setelah meracik minuman, buka <strong>Stok → Minuman → Catat produksi</strong>. Masukkan jumlah batch yang dibuat.</p>
-    </>,
-    example: <aside className={styles.example}>
-      <span>Contoh Americano</span>
-      <strong>1 batch = 8 gelas</strong>
-      <small>Untuk menjual semuanya, siapkan juga 8 gelas dan 8 tutup.</small>
-    </aside>,
-  },
-  {
-    title: "Catat penjualan",
-    content: <>
-      <p>Sebelum jualan, buka <strong>Pengaturan → Ringkasan hari ini → Mulai hari</strong> untuk mencatat modal tunai.</p>
-      <p>Di <strong>Kasir</strong>, ketuk minuman sekali untuk satu gelas. Ketuk lagi kalau pelanggan memesan dua.</p>
-      <p>Setelah pembayaran diterima, pilih <strong>Catat tunai</strong> atau <strong>Catat QRIS</strong> sesuai cara pelanggan membayar.</p>
-    </>,
-    example: <aside className={`${styles.example} ${styles.drinkExample}`}>
-      <div><span>Contoh pesanan</span><strong>Americano × 1</strong></div>
-      <Image src="/menu/americano.webp" alt="" width={58} height={58} className={styles.drinkPhoto} />
-    </aside>,
-  },
-  {
-    title: "Cek laporan dan tutup hari",
-    content: <>
-      <p>Buka <strong>Laporan</strong> untuk melihat menu terlaris dan struk penjualan.</p>
-      <p>Selesai berjualan? Buka <strong>Pengaturan → Tutup hari</strong>. Hitung stok yang diminta, lalu cocokkan pembayaran hari ini.</p>
-    </>,
-    example: <aside className={styles.example}>
-      <span>Yang perlu dicocokkan</span>
-      <dl className={styles.reconcile}>
-        <dt>Tunai</dt><dd>Uang di gerobak</dd>
-        <dt>QRIS</dt><dd>Total pada laporan QRIS</dd>
-      </dl>
-    </aside>,
-  },
-] as const;
+const steps = ["Siapkan stok gerobak", "Catat penjualan", "Cek laporan dan tutup hari"];
+type StockAction = "receive" | "production";
 
 type OperatorGuideProps = {
   operatorId: string;
   pending: boolean;
+  initialStockAction?: StockAction;
+  onOpenStockAction: (action: StockAction) => void;
   onLeave: (destination: "return" | "stock") => void;
 };
 
-export function OperatorGuide({ operatorId, pending, onLeave }: OperatorGuideProps) {
+export function OperatorGuide({ operatorId, pending, initialStockAction = "receive", onOpenStockAction, onLeave }: OperatorGuideProps) {
   const [index, setIndex] = useState(0);
+  const [stockAction, setStockAction] = useState<StockAction>(initialStockAction);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const submitting = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   const progressId = useId();
-  const step = steps[index];
+  const formLabelId = useId();
+  const first = index === 0;
+  const scene = first ? (stockAction === "receive" ? "receive" : "produce") : index === 1 ? "sale" : "close";
   const last = index === steps.length - 1;
 
   useEffect(() => {
@@ -97,18 +64,41 @@ export function OperatorGuide({ operatorId, pending, onLeave }: OperatorGuidePro
   return (
     <section className={styles.guide} aria-labelledby={headingId}>
       <div className={styles.top}>
-        <span id={progressId}>Langkah {index + 1} dari {steps.length}</span>
+        <div className={styles.progress}>
+          <div className={styles.track} aria-hidden="true">
+            {steps.map((title, position) => <span key={title} data-active={position <= index} />)}
+          </div>
+          <span id={progressId}>Langkah {index + 1} dari {steps.length}</span>
+        </div>
         {!last && <button className={styles.skip} type="button" onClick={() => void leave("return")} disabled={saving}>Lewati panduan</button>}
       </div>
-      <div className={styles.track} aria-hidden="true">
-        {steps.map((item, position) => <span key={item.title} data-active={position <= index} />)}
-      </div>
-      <h2 ref={heading} id={headingId} tabIndex={-1} aria-describedby={progressId}>{step.title}</h2>
-      <div className={styles.instructions}>{step.content}</div>
-      {step.example}
+      <h2 ref={heading} id={headingId} tabIndex={-1} aria-describedby={progressId}>{steps[index]}</h2>
+      {first && (
+        <div className={styles.selector} role="group" aria-label="Pilih contoh stok">
+          <button type="button" aria-pressed={stockAction === "receive"} disabled={saving} onClick={() => setStockAction("receive")}>Barang datang</button>
+          <button type="button" aria-pressed={stockAction === "production"} disabled={saving} onClick={() => setStockAction("production")}>Buat batch</button>
+        </div>
+      )}
+      <OperatorGuideDemo key={scene} scene={scene} />
+      {first ? (
+        <p className={styles.note}>{stockAction === "receive" ? (
+          <>Isi jumlah yang baru datang. Kalau menerima <strong>1 L espresso concentrate</strong>, cukup isi <strong>1</strong>.</>
+        ) : (
+          <>Satu batch Americano menghasilkan <strong>8 gelas</strong>. Untuk menjual semuanya, siapkan 8 cup dan 8 tutup.</>
+        )}</p>
+      ) : index === 1 ? (
+        <p className={styles.note}>Sebelum jualan, catat modal tunai lewat <strong>Pengaturan → Ringkasan hari ini → Mulai hari</strong>. Di Kasir, pilih <strong>Catat tunai</strong> atau <strong>Catat QRIS</strong> setelah pelanggan membayar.</p>
+      ) : (
+        <p className={styles.note}>Di <strong>Laporan</strong>, cek struk dan menu terlaris. Selesai jualan, buka <strong>Pengaturan → Tutup hari</strong> untuk menghitung stok dan mencocokkan tunai serta QRIS.</p>
+      )}
       {saveError && <p className={styles.error} role="alert">{saveError}</p>}
       {saving && <p className={styles.status} role="status">Menyimpan…</p>}
       <div className={styles.actions}>
+        {first && <button type="button" className={styles.formAction} disabled={saving} onClick={() => onOpenStockAction(stockAction)}
+          aria-label={stockAction === "receive" ? "Terima barang" : "Catat produksi"} aria-describedby={formLabelId}>
+          <small id={formLabelId}>Formulir gerobak</small>
+          <span>{stockAction === "receive" ? "Terima barang" : "Catat produksi"} <span aria-hidden="true">→</span></span>
+        </button>}
         {index > 0 && <button type="button" className={styles.back} disabled={saving} onClick={() => changeStep(index - 1)}>Kembali</button>}
         {last ? <>
           <button type="button" className={styles.secondary} onClick={() => void leave("return")} disabled={saving}>Selesai</button>

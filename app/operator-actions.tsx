@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import { FormEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { entryUnits, toBaseQuantity, type ConversionResult, type EntryUnit } from "@/lib/operator-units";
 import type { DrinkStock } from "./operator-drink-stock";
@@ -22,7 +22,7 @@ export const OPERATOR_RPC = {
   closeDay: "close_daily_reconciliation",
 } as const;
 
-export type RecipeVersionOption = { id: string; name: string; version: number };
+export type RecipeVersionOption = { id: string; name: string; version: number; batchMl?: number; servingMl?: number };
 export type CountItem = {
   id: string;
   name: string;
@@ -156,6 +156,8 @@ type Props = {
   onAction?: (action: OperatorAction) => Promise<OperatorActionResult>;
   onCommitted?: () => void | Promise<void>;
   visibleKinds?: ActionKind[];
+  requestedAction?: "receive" | "production";
+  onActionOpened?: () => void;
 };
 
 type Feedback = {
@@ -166,8 +168,8 @@ type Feedback = {
 type ActionKind = "receive" | "production" | "waste" | "discard" | "adjust_batch" | "adjust_ingredient" | "count" | "close";
 
 const actionDetails: Record<ActionKind, { title: string; detail: string; summary: string }> = {
-  receive: { title: "Terima stok", detail: "Catat bahan atau kemasan yang baru diterima.", summary: "Bahan atau kemasan baru" },
-  production: { title: "Catat produksi", detail: "Berapa batch yang baru dibuat?", summary: "" },
+  receive: { title: "Terima stok", detail: "Isi jumlah yang baru datang. Misalnya, jika masih ada 5 cup dan datang 10 cup lagi, isi 10.", summary: "Bahan atau kemasan baru" },
+  production: { title: "Catat produksi", detail: "Catat jumlah batch yang baru selesai diracik. Saat disimpan, stok bahan berkurang sesuai resep.", summary: "" },
   discard: { title: "Keluarkan batch", detail: "Semua sisa dari batch yang dipilih akan dicatat sebagai terbuang.", summary: "" },
   adjust_batch: { title: "Ubah stok batch", detail: "Masukkan jumlah batch yang tersedia sekarang.", summary: "" },
   adjust_ingredient: { title: "Edit stok bahan & kemasan", detail: "Masukkan jumlah yang tersedia sekarang.", summary: "" },
@@ -226,6 +228,55 @@ function stockBaseQuantity(item: ReceiveItem, displayedQuantity: number) {
   return item.operatorStockUnit === "L" ? Number((displayedQuantity * 1000).toFixed(3)) : displayedQuantity;
 }
 
+function ProductionFields({ recipes }: { recipes: RecipeVersionOption[] }) {
+  const [recipeId, setRecipeId] = useState(recipes.length === 1 ? recipes[0].id : "");
+  const [batchInput, setBatchInput] = useState("1");
+  const recipe = recipes.find(item => item.id === recipeId);
+  // Ringkasan hari ini loads drink stock without recipe volumes.
+  const lookupId = recipe && (recipe.batchMl == null || recipe.servingMl == null) ? recipe.id : null;
+  const [loaded, setLoaded] = useState<{ id: string; batch_ml: number; serving_ml: number } | null>(null);
+  useEffect(() => {
+    if (!lookupId) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const { data, error } = await createClient().from("recipe_versions")
+          .select("id,batch_ml,serving_ml").eq("id", lookupId).abortSignal(controller.signal).maybeSingle();
+        if (!controller.signal.aborted && !error && data) setLoaded(data);
+      } catch {
+        // The optional yield preview can be omitted while the operator records production.
+      }
+    })();
+    return () => controller.abort();
+  }, [lookupId]);
+  const fallback = loaded?.id === recipeId ? loaded : null;
+  const batchMl = Number(recipe?.batchMl ?? fallback?.batch_ml);
+  const servingMl = Number(recipe?.servingMl ?? fallback?.serving_ml);
+  const count = Number(batchInput);
+  const cups = recipe && Number.isSafeInteger(count) && count >= 1 && count <= 50 &&
+    Number.isSafeInteger(batchMl) && batchMl > 0 && Number.isSafeInteger(servingMl) && servingMl > 0
+    ? Math.floor(count * batchMl / servingMl) : null;
+
+  return <>
+    <label>Minuman
+      <select name="recipeVersionId" required value={recipe?.id ?? ""} onChange={event => setRecipeId(event.target.value)}>
+        <option value="" disabled>Pilih minuman</option>
+        {recipes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+    </label>
+    <label>Jumlah batch<input name="batchCount" type="number" min="1" max="50" step="1" inputMode="numeric"
+      value={batchInput} onChange={event => setBatchInput(event.target.value)} required /></label>
+    {cups !== null && <div className={styles.conversionPreview} role="status">
+      <strong>{count} batch menghasilkan {cups} gelas {recipe?.name}.</strong>
+    </div>}
+    <p className={styles.help}>Di Kasir, setiap gelas yang dijual juga memerlukan satu cup dan satu tutup.</p>
+    <details>
+      <summary>Catat produksi sebelumnya</summary>
+      <label>Waktu produksi (WIB)<input name="producedAt" type="datetime-local" max={nowInJakartaInput()} /></label>
+    </details>
+  </>;
+}
+
 function ingredientEntry(
   item: ReceiveItem,
   inputUnit: EntryUnit,
@@ -265,6 +316,8 @@ export function OperatorActions({
   onAction,
   onCommitted,
   visibleKinds = ["receive", "production", "waste", "count", "close"],
+  requestedAction,
+  onActionOpened,
 }: Props) {
   const [active, setActive] = useState<ActionKind | null>(null);
   const dialogId = useId();
@@ -407,6 +460,16 @@ export function OperatorActions({
   function closeAction() {
     if (!pendingRef.current) setActive(null);
   }
+
+  const openRequestedAction = useEffectEvent((kind: "receive" | "production") => {
+    const trigger = dialogRef.current?.parentElement?.querySelector<HTMLButtonElement>(`button[data-kind="${kind}"]`);
+    trigger?.focus({ preventScroll: true });
+    openAction(kind);
+    onActionOpened?.();
+  });
+  useEffect(() => {
+    if (requestedAction) openRequestedAction(requestedAction);
+  }, [requestedAction]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -966,7 +1029,7 @@ export function OperatorActions({
                   </label>
                   <div className={receiveInLiters ? undefined : styles.quantityGrid}>
                     <label>{receiveInLiters ? "Jumlah diterima (L)" : "Jumlah diterima"}
-                      <input name="quantity" type="number" min={receiveInput.min} step={receiveInput.step} inputMode={receiveInput.step === "1" ? "numeric" : "decimal"} aria-describedby={receiveInLiters ? undefined : "receive-unit-help receive-conversion"} placeholder="Isi jumlah" value={receiveAmount} onChange={(event) => setReceiveAmount(event.target.value)} disabled={!selectedReceiveItem} required />
+                      <input name="quantity" type="number" min={receiveInput.min} step={receiveInput.step} inputMode={receiveInput.step === "1" ? "numeric" : "decimal"} aria-describedby={selectedReceiveItem ? `${dialogId}-receive-unit-help` : undefined} placeholder="Isi jumlah" value={receiveAmount} onChange={(event) => setReceiveAmount(event.target.value)} disabled={!selectedReceiveItem} required />
                     </label>
                     {!receiveInLiters ? <label>Satuan
                       <select name="entryUnit" value={receiveEntryUnit} onChange={(event) => { setReceiveEntryUnit(event.target.value as EntryUnit); setReceiveAmount(""); setReceivePackSize(""); }} disabled={!selectedReceiveItem}>
@@ -977,35 +1040,26 @@ export function OperatorActions({
                   {receiveEntryUnit === "pack" ? <label>Isi setiap pak ({selectedReceiveItem?.unit})
                     <input name="unitsPerPack" type="number" min="1" step="1" inputMode="numeric" value={receivePackSize} onChange={(event) => setReceivePackSize(event.target.value)} placeholder="Cek jumlah pada kemasan" required />
                   </label> : null}
-                  {!receiveInLiters ? <p className={styles.help} id="receive-unit-help">{receiveEntryUnit === "pack" ? "Isi jumlah satuan dalam satu pak sesuai kemasan. Sistem tidak menebak isi pak." : receiveEntryUnit === "liter" ? "Masukkan liter sesuai nota. 1 liter = 1.000 ml." : receiveEntryUnit === "kilogram" ? "Masukkan kg sesuai nota. 1 kg = 1.000 g." : unitHelp(selectedReceiveItem?.unit ?? "")}</p> : null}
-                  {!receiveInLiters || (receiveConversion && !receiveConversion.ok) ? (
-                    <div className={`${styles.conversionPreview} ${receiveConversion && !receiveConversion.ok ? styles.conversionError : ""}`} id="receive-conversion" role="status">
-                      {receiveConversion ? receiveConversion.ok ? `Stok bertambah: ${formatQuantity(receiveConversion.quantity)} ${selectedReceiveItem?.unit}` : receiveConversion.error : "Pilih item, lalu masukkan jumlah dan satuannya."}
+                  {selectedReceiveItem && <p className={styles.help} id={`${dialogId}-receive-unit-help`}>
+                    {receiveInLiters ? "Untuk 1 liter, isi 1." : receiveEntryUnit === "pack" ? "Lihat isi satu pak pada kemasan." : receiveEntryUnit === "liter" ? "Masukkan jumlah dalam liter." : receiveEntryUnit === "kilogram" ? "Masukkan jumlah dalam kilogram." : unitHelp(selectedReceiveItem.unit)}
+                  </p>}
+                  {selectedReceiveItem && receiveConversion && (
+                    <div className={`${styles.conversionPreview} ${!receiveConversion.ok ? styles.conversionError : ""}`} role="status">
+                      {receiveConversion.ok
+                        ? `Stok ${selectedReceiveItem.name} akan bertambah ${litersNumber.format(stockDisplayQuantity(selectedReceiveItem, receiveConversion.quantity))} ${stockDisplayUnit(selectedReceiveItem)}.`
+                        : receiveConversion.error}
                     </div>
-                  ) : null}
-                  <label>Nomor nota / surat jalan <span className={styles.optional}>(opsional)</span>
-                    <input name="reference" maxLength={180} placeholder="Contoh: INV-1024" />
-                  </label>
-                  <label>Catatan <span className={styles.optional}>(opsional)</span><textarea name="note" rows={2} maxLength={1000} /></label>
+                  )}
+                  <details>
+                    <summary>Nota dan catatan (opsional)</summary>
+                    <label>Nomor nota / surat jalan<input name="reference" maxLength={180} placeholder="Contoh INV-1024" /></label>
+                    <label>Catatan<textarea name="note" rows={2} maxLength={1000} /></label>
+                  </details>
                   {!receiveItems.length ? <p className={styles.help}>Belum ada item yang dapat diterima. Hubungi admin Kawansela.</p> : null}
                 </>
               ) : null}
 
-              {active === "production" ? (
-                <>
-                  <label>Minuman
-                    <select name="recipeVersionId" required defaultValue={recipeVersions.length === 1 ? recipeVersions[0].id : ""}>
-                      <option value="" disabled>Pilih minuman</option>
-                      {recipeVersions.map((recipe) => <option key={recipe.id} value={recipe.id}>{recipe.name}</option>)}
-                    </select>
-                  </label>
-                  <label>Jumlah batch<input name="batchCount" type="number" min="1" max="50" step="1" inputMode="numeric" defaultValue="1" required /></label>
-                  <details>
-                    <summary>Catat produksi sebelumnya</summary>
-                    <label>Waktu produksi (WIB)<input name="producedAt" type="datetime-local" max={nowInJakartaInput()} /></label>
-                  </details>
-                </>
-              ) : null}
+              {active === "production" ? <ProductionFields recipes={recipeVersions} /> : null}
 
               {active === "discard" ? (
                 <>

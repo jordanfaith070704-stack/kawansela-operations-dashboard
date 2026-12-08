@@ -29,6 +29,7 @@ type Props = {
 };
 type DashboardSubview = {
   stockSection?: StockSection;
+  guideStockAction?: "receive" | "production";
   recipeId?: string;
   masterCatalog?: "items";
   masterLocationId?: string;
@@ -48,6 +49,7 @@ function backDestination(route: DashboardRoute) {
 }
 
 function rootView(route: DashboardRoute): string {
+  if (route.view === "Stok" && route.parent?.view === "Panduan operator") return "Stok";
   return route.parent ? rootView(route.parent) : route.view;
 }
 
@@ -82,6 +84,7 @@ export function DashboardShell({
     if (isMaster) return { view: masterNav[0] };
     return { view: operatorGuidePending && operatorId && locationId ? "Panduan operator" : "Kasir" };
   });
+  const [stockRequest, setStockRequest] = useState<DashboardRoute | null>(null);
   const { view: active, parent, recipeId, stockSection = "drinks" } = route;
   const [editingPrice, setEditingPrice] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -131,6 +134,16 @@ export function DashboardShell({
     });
   }
 
+  function openGuideStock(action: "receive" | "production") {
+    const next: DashboardRoute = {
+      view: "Stok", stockSection: action === "receive" ? "supplies" : "drinks",
+      guideStockAction: action, parent: { ...route, guideStockAction: action },
+    };
+    setStockRequest(next);
+    setRoute(next);
+    scrollToTop();
+  }
+
   function openAccountsForCart(id: string) {
     setRoute(previous => ({
       view: "Pengaturan Akun", masterAccountCartId: id,
@@ -149,7 +162,6 @@ export function DashboardShell({
       <header className={styles.header}>
         <div className={styles.brand}>
           <span aria-label="Kawansela">kawansela<span className={styles.brandDot}>.</span></span>
-          {!isMaster ? <span className={styles.operatorLocation}>{locationName}</span> : null}
         </div>
         {isMaster && <nav className={styles.nav} aria-label="Navigasi utama">
           {masterNav.map((item) => (
@@ -228,9 +240,10 @@ export function DashboardShell({
             Hubungi Kawansela Master untuk mengatur lokasi akun ini.
           </section>
         ) : !isMaster && active === "Kasir" ? null : !isMaster && active === "Pengaturan" ? (
-          <OperatorRegisterSettings onNavigate={openChild} onSignOut={signOut} />
+          <OperatorRegisterSettings locationName={locationName} onNavigate={openChild} onSignOut={signOut} />
         ) : !isMaster && active === "Panduan operator" && operatorId ? (
-          <OperatorGuide operatorId={operatorId} pending={guidePending !== false} onLeave={leaveGuide} />
+          <OperatorGuide operatorId={operatorId} pending={guidePending !== false} onLeave={leaveGuide}
+            initialStockAction={route.guideStockAction} onOpenStockAction={openGuideStock} />
         ) : !isMaster && active === "Harga jual" && locationId ? (
           <OperatorMenuPrices locationId={locationId} onEditingChange={setEditingPrice} />
         ) : !isMaster && active === "Hari Ini" && locationId ? (
@@ -245,6 +258,8 @@ export function DashboardShell({
             locationId={locationId}
             navigation={{
               stockSection,
+              requestedAction: stockRequest === route ? route.guideStockAction : undefined,
+              onActionOpened: () => setStockRequest(null),
               recipeId,
               openStockSection: changeStockSection,
               openRecipe: (id) => openChild("Resep", { recipeId: id }),

@@ -46,9 +46,11 @@ export function OperatorRegisterNavigation({
 }
 
 export function OperatorRegisterSettings({
+  locationName,
   onNavigate,
   onSignOut,
 }: {
+  locationName: string;
   onNavigate: RegisterNavigate;
   onSignOut?: () => void;
 }) {
@@ -66,6 +68,10 @@ export function OperatorRegisterSettings({
           ))}
         </ul>
       </nav>
+      <dl className={styles.cartIdentity}>
+        <dt>Gerobak</dt>
+        <dd>{locationName}</dd>
+      </dl>
       {onSignOut ? (
         <button className={styles.signOut} type="button" onClick={onSignOut}>
           Keluar dari akun

@@ -40,6 +40,10 @@
   gap: 14px;
 }
 
+.cartIdentity { margin: 0; font-size: .875rem; }
+.cartIdentity dt { color: var(--muted); }
+.cartIdentity dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+
 .list {
   display: grid;
   margin: 0;

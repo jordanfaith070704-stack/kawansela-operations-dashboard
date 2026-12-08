@@ -11,6 +11,8 @@ type View = "Produksi" | "Stok" | "Resep" | "Tutup Hari";
 export type StockSection = "drinks" | "supplies";
 type OperatorOperationsNavigation = {
   stockSection: StockSection;
+  requestedAction?: "receive" | "production";
+  onActionOpened?: () => void;
   recipeId?: string;
   openStockSection: (section: StockSection) => void;
   openRecipe: (recipeId: string) => void;
@@ -327,7 +329,7 @@ export function OperatorOperations({
       (item) => item.version === recipe.active_version,
     );
     return version
-      ? [{ id: version.id, name: recipe.name, version: version.version, batchMl: version.batch_ml }]
+      ? [{ id: version.id, name: recipe.name, version: version.version, batchMl: version.batch_ml, servingMl: version.serving_ml }]
       : [];
   });
   const countItems = inventory.flatMap((item) =>
@@ -380,8 +382,12 @@ export function OperatorOperations({
           locationId={locationId}
           recipeVersions={recipeVersions}
           visibleKinds={["production"]}
+          requestedAction={view === "Stok" && navigation?.requestedAction === "production" ? "production" : undefined}
+          onActionOpened={navigation?.onActionOpened}
           onCommitted={refresh}
         />
+      ) : !loading && navigation?.requestedAction === "production" ? (
+        <p className={styles.homeSecondaryNote} role="status">Hubungi Master untuk mengaktifkan resep sebelum mencatat produksi.</p>
       ) : null}
     </OperatorDrinkStock>
   );
@@ -568,6 +574,8 @@ export function OperatorOperations({
               recipeVersions={recipeVersions}
               ingredientItems={countItems}
               receiveItems={masterItems}
+              requestedAction={!loading && navigation?.requestedAction === "receive" ? "receive" : undefined}
+              onActionOpened={navigation?.onActionOpened}
               visibleKinds={["receive", ...(countItems.length ? ["adjust_ingredient" as const] : [])]}
               onCommitted={refresh}
             />
