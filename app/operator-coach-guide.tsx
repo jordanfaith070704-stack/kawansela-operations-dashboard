@@ -22,6 +22,7 @@ const topics: Record<CoachTool, VideoLesson[]> = {
       steps: [
         "Pilih resep lokasi atau mulai racikan baru. Periksa porsi bahan dan kemasan per gelas.",
         "Ubah harga jual simulasi untuk melihat perubahan margin. Jika ingin menerapkan harga ke Kasir, buka Pengaturan → Ubah harga jual.",
+        "Ketuk Hitung ulang untuk mengecek HPP dari harga dan takaran yang sedang diisi.",
       ],
     },
     {

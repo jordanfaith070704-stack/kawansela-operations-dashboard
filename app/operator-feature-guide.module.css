@@ -136,6 +136,7 @@
 .video {
   display: block;
   width: 100%;
+  height: auto;
   max-height: 49vh;
   max-height: 49dvh;
   border-radius: 10px;

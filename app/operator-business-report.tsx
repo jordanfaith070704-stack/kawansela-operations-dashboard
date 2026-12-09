@@ -164,26 +164,46 @@ function CoachHome({
 function StockAdvice({
   locationId,
   report,
+  error,
+  onRetry,
   onOpenStock,
   onReceive,
 }: {
   locationId: string;
-  report: BusinessReport;
+  report: BusinessReport | null;
+  error: boolean;
+  onRetry: () => void;
   onOpenStock?: (section: StockSection) => void;
   onReceive?: () => void;
 }) {
   return (
     <>
+      {report && (
+        <p className={styles.period}>
+          Dasar saran · {dateRange(report.start, report.end)}
+        </p>
+      )}
       <section className={styles.panel}>
         <h2>Saran stok hari ini</h2>
-        {!report.actions.length && (
+        {!report &&
+          (error ? (
+            <div role="alert">
+              <p>Saran stok belum bisa dimuat.</p>
+              <button type="button" className={styles.secondary} onClick={onRetry}>
+                Coba lagi
+              </button>
+            </div>
+          ) : (
+            <p role="status">Memuat saran stok…</p>
+          ))}
+        {report && !report.actions.length && (
           <p>
             {report.daysWithSales < 3
               ? "Catat penjualan selama 3 hari agar Coach bisa membaca kebutuhan dapur."
               : "Belum ada kebutuhan tambah atau kurangi stok dari pemakaian yang tercatat."}
           </p>
         )}
-        {report.actions.map((action) => {
+        {report?.actions.map((action) => {
           const unit = action.unit === "pcs" ? "buah" : action.unit;
           return (
             <article
@@ -534,14 +554,28 @@ export function OperatorBusinessReport({
           <CoachCalculator locationId={locationId} />
         </div>
       )}
-      {tool && tool !== "hpp" && (
+      {tool === "stock" && (
+        <div className={styles.screen}>
+          <StockAdvice
+            locationId={locationId}
+            report={report}
+            error={error}
+            onRetry={retry}
+            onOpenStock={onOpenStock}
+            onReceive={onReceive}
+          />
+        </div>
+      )}
+      {(tool === "menus" || tool === "cash") && (
         <div className={styles.screen} key={tool}>
           {tool === "menus" && (
             <CoachTrendCharts key={locationId} locationId={locationId} />
           )}
           {error ? (
             <div className={styles.panel} role="alert">
-              Data belum bisa dimuat.{" "}
+              {tool === "menus"
+                ? "Perbandingan mingguan belum bisa dimuat."
+                : "Arus kas belum bisa dimuat."}{" "}
               <button
                 type="button"
                 className={styles.secondary}
@@ -551,22 +585,15 @@ export function OperatorBusinessReport({
               </button>
             </div>
           ) : !report ? (
-            <p role="status">Memuat data lokasi…</p>
+            <p role="status">
+              {tool === "menus" ? "Memuat perbandingan mingguan…" : "Memuat arus kas…"}
+            </p>
           ) : (
             <>
               {tool !== "menus" && (
                 <p className={styles.period}>
-                  {tool === "stock" ? "Dasar saran" : "Periode"} ·{" "}
-                  {dateRange(report.start, report.end)}
+                  Periode · {dateRange(report.start, report.end)}
                 </p>
-              )}
-              {tool === "stock" && (
-                <StockAdvice
-                  locationId={locationId}
-                  report={report}
-                  onOpenStock={onOpenStock}
-                  onReceive={onReceive}
-                />
               )}
               {tool === "cash" && (
                 <ProfitAdvice
@@ -585,12 +612,7 @@ export function OperatorBusinessReport({
                     </p>
                     <MenuReport report={report} onReceive={onReceive} />
                   </details>
-                  {!sheetUrl && (
-                    <BusinessSalesExport
-                      locationId={locationId}
-                      end={report.end}
-                    />
-                  )}
+                  <BusinessSalesExport locationId={locationId} end={report.end} />
                 </>
               )}
             </>
@@ -602,7 +624,7 @@ export function OperatorBusinessReport({
               target="_blank"
               rel="noopener noreferrer"
             >
-              Buka spreadsheet penjualan <span aria-hidden="true">↗</span>
+              Buka salinan tersimpan di Google Sheets <span aria-hidden="true">↗</span>
             </a>
           )}
         </div>

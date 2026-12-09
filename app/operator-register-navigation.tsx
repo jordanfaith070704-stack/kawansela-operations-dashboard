@@ -71,7 +71,7 @@ export function OperatorRegisterSettings({
         </ul>
       </nav>
       <dl className={styles.cartIdentity}>
-        <dt>Gerobak</dt>
+        <dt>Lokasi</dt>
         <dd>{locationName}</dd>
       </dl>
       {onSignOut ? (

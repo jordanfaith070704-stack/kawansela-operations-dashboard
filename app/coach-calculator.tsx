@@ -110,6 +110,7 @@ function Editor({
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
   const [message, setMessage] = useState("");
+  const [calculationMessage, setCalculationMessage] = useState("");
   const [conflict, setConflict] = useState(false);
   const [add, setAdd] = useState(false);
   const [mode, setMode] = useState<"cost" | "target">("cost");
@@ -139,6 +140,7 @@ function Editor({
     setPlan(next);
     setDirty(true);
     setMessage("");
+    setCalculationMessage("");
   }
   function select(value: string) {
     if (
@@ -160,6 +162,7 @@ function Editor({
     setRecipeEdited(false);
     setConflict(false);
     setMessage("");
+    setCalculationMessage("");
     setAdd(false);
     setOpenLine(value === "new" ? 0 : null);
   }
@@ -279,6 +282,13 @@ function Editor({
               </dd>
             </div>
           </dl>
+          <button type="button" className={styles.secondary} onClick={() => {
+            const result = calculatePlan(plan);
+            setCalculationMessage(result.hpp === null
+              ? "Lengkapi harga dan takaran bahan untuk menghitung HPP."
+              : `HPP dihitung ulang. ${format(result.hpp)} per gelas.`);
+          }}>Hitung ulang</button>
+          {calculationMessage && <p role="status">{calculationMessage}</p>}
           {totals.hpp === null && (
             <p>
               Lengkapi harga, isi kemasan, dan takaran tiap bahan untuk melihat

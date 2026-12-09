@@ -124,7 +124,7 @@ function displayStockQuantity(value: number, item: Pick<InventoryStockOptions, "
   return item ? `${quantity.format(value)} ${item.unit}` : quantity.format(value);
 }
 
-async function readPreparedBatches(db: ReturnType<typeof createClient>, locationId: string) {
+async function readPreparedBatches(db: ReturnType<typeof createClient>, locationId: string, signal: AbortSignal) {
   const pageSize = 500;
   const batches: Batch[] = [];
   let afterId: string | undefined;
@@ -138,7 +138,7 @@ async function readPreparedBatches(db: ReturnType<typeof createClient>, location
       .order("id")
       .limit(pageSize);
     if (afterId) query = query.gt("id", afterId);
-    const result = await query;
+    const result = await query.abortSignal(signal);
     if (result.error) return { data: [], error: result.error };
     const page = (result.data ?? []) as unknown as Batch[];
     batches.push(...page);
@@ -166,6 +166,7 @@ export function OperatorOperations({
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [batchesError, setBatchesError] = useState(false);
+  const [stockIssues, setStockIssues] = useState({ supplies: false, catalog: false, recipes: false });
   const [drinkStock, setDrinkStock] = useState<DrinkStock[] | null>(null);
   const [drinkStockError, setDrinkStockError] = useState(false);
   const [batchAudits, setBatchAudits] = useState<BatchAudit[]>([]);
@@ -183,48 +184,58 @@ export function OperatorOperations({
   const [closeError, setCloseError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
+  const [reload, setReload] = useState({ revision: 0, background: false });
+  const reloadKey = reload.revision;
   const [localRecipeId, setLocalRecipeId] = useState<string | null>(null);
   const stockSection = navigation?.stockSection ?? localStockSection;
+  const stockAudit = Boolean(navigation?.stockAudit);
   const openStockSection = navigation?.openStockSection ?? setLocalStockSection;
   const selectedRecipeId = navigation ? navigation.recipeId : localRecipeId;
   const openRecipe = navigation?.openRecipe ?? setLocalRecipeId;
-  const showDrinkStock = view === "Produksi" || view === "Stok";
+  const showDrinkStock = view === "Produksi" || (view === "Stok" && stockSection === "drinks" && !stockAudit);
   useEffect(() => {
     if (!showDrinkStock) return;
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    let active = true;
     void (async () => {
       try {
         const { data, error } = await createClient()
           .rpc("get_operator_drink_stock", { p_location_id: locationId })
           .abortSignal(controller.signal);
-        if (controller.signal.aborted) return;
+        if (!active) return;
         if (error) throw error;
         setDrinkStock((data ?? []) as DrinkStock[]);
         setDrinkStockError(false);
       } catch {
-        if (!controller.signal.aborted) {
+        if (active) {
           setDrinkStock(null);
           setDrinkStockError(true);
         }
+      } finally {
+        window.clearTimeout(timeout);
       }
     })();
-    return () => controller.abort();
+    return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
   }, [locationId, reloadKey, showDrinkStock]);
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    const resultsAllowed = () => active &&
+      (!reload.background || !document.querySelector("dialog:modal"));
     void (async () => {
-      const scope = locationId + ":" + view;
+      const scope = `${locationId}:${view}:${view === "Stok" ? stockSection : ""}:${stockAudit}`;
       if (loadedLocation.current !== scope) setLoading(true);
       setError("");
       try {
         const db = createClient();
         if (view === "Tutup Hari") {
           const [planResult, cashResult] = await Promise.all([
-            db.rpc("get_operator_close_plan", { p_location_id: locationId, p_business_date: null }),
-            db.rpc("get_operator_cash_day", { p_location_id: locationId, p_business_date: null }),
+            db.rpc("get_operator_close_plan", { p_location_id: locationId, p_business_date: null }).abortSignal(controller.signal),
+            db.rpc("get_operator_cash_day", { p_location_id: locationId, p_business_date: null }).abortSignal(controller.signal),
           ]);
-          if (!active) return;
+          if (!resultsAllowed()) return;
           const plan = planResult.data as ClosePlan | null;
           const cash = cashResult.data as CashDaySummary | null;
           if (planResult.error || cashResult.error || !validDrinkPlan(plan) || !plan.payments ||
@@ -249,41 +260,57 @@ export function OperatorOperations({
           loadedLocation.current = scope;
           return;
         }
+        if (stockAudit && view === "Stok") {
+          const result = await db.rpc("get_operator_count_plan", { p_location_id: locationId }).abortSignal(controller.signal);
+          if (!resultsAllowed()) return;
+          const plan = result.data as StockCountPlan | null;
+          setCountPlan(!result.error && plan && Array.isArray(plan.items) ? plan : null);
+          loadedLocation.current = scope;
+          return;
+        }
+        const readRecipes = () => db.from("recipes")
+          .select("id,name,selling_price,active_version,recipe_versions(id,version,batch_ml,serving_ml,carry_days,note,recipe_version_lines(quantity,inventory_items(name,unit,standard_unit_cost)))")
+          .order("name").abortSignal(controller.signal);
+        if (view === "Resep") {
+          const result = await readRecipes();
+          if (!resultsAllowed()) return;
+          if (result.error) throw result.error;
+          setRecipes((result.data ?? []) as unknown as Recipe[]);
+          loadedLocation.current = scope;
+          return;
+        }
+        const readSupplies = view !== "Stok" || stockSection === "supplies";
+        const emptyRows = { data: [], error: null };
         const [inventoryResult, recipeResult, batchResult, itemResult, countPlanResult, batchAuditResult, productionRecapResult] =
           await Promise.all([
-            db
+            readSupplies ? db
               .from("location_inventory")
               .select(
                 "item_id,quantity,par_level,safety_stock,inventory_items(name,unit,category,operator_stock_tracked,operator_stock_unit)",
               )
-              .eq("location_id", locationId),
-            db
-              .from("recipes")
-              .select(
-                "id,name,selling_price,active_version,recipe_versions(id,version,batch_ml,serving_ml,carry_days,note,recipe_version_lines(quantity,inventory_items(name,unit,standard_unit_cost)))",
-              )
-              .order("name"),
-            readPreparedBatches(db, locationId),
-            db.from("inventory_items").select("id,name,unit,operator_stock_tracked,operator_stock_unit").order("name"),
-            db.rpc("get_operator_count_plan", { p_location_id: locationId }),
-            db
+              .eq("location_id", locationId).abortSignal(controller.signal) : emptyRows,
+            view === "Stok" && readSupplies ? emptyRows : readRecipes(),
+            readPreparedBatches(db, locationId, controller.signal),
+            readSupplies ? db.from("inventory_items").select("id,name,unit,operator_stock_tracked,operator_stock_unit").order("name").abortSignal(controller.signal) : emptyRows,
+            view === "Stok" && readSupplies
+              ? db.rpc("get_operator_count_plan", { p_location_id: locationId }).abortSignal(controller.signal)
+              : { data: null, error: null },
+            view === "Stok" ? emptyRows : db
               .from("audit_logs")
               .select("id,action,before_data,after_data,created_at")
               .eq("location_id", locationId)
               .eq("entity_type", "production_batches")
               .order("created_at", { ascending: false })
-              .limit(12),
-            db.rpc("get_production_movement_recap", {
+              .limit(12).abortSignal(controller.signal),
+            view === "Stok" ? emptyRows : db.rpc("get_production_movement_recap", {
               p_location_id: locationId,
               p_period: productionPeriod,
-            }),
+            }).abortSignal(controller.signal),
           ]);
-        if (!active) return;
-        if (
-          inventoryResult.error ||
-          recipeResult.error ||
-          itemResult.error
-        ) {
+        if (!resultsAllowed()) return;
+        if (view === "Stok") {
+          setStockIssues({ supplies: Boolean(inventoryResult.error), catalog: Boolean(itemResult.error), recipes: Boolean(recipeResult.error) });
+        } else if (inventoryResult.error || recipeResult.error || itemResult.error) {
           setError(
             "Data operasional tidak dapat dimuat. Jangan gunakan data ini sampai koneksi pulih.",
           );
@@ -314,25 +341,32 @@ export function OperatorOperations({
         setCountPlan(!countPlanResult.error && stockPlan && Array.isArray(stockPlan.items) ? stockPlan : null);
         loadedLocation.current = scope;
       } catch {
-        if (active) {
-          setError("Koneksi terputus. Data belum dapat diperbarui; coba lagi sebelum mencatat aktivitas.");
+        if (resultsAllowed()) {
+          if (view === "Stok") {
+            setStockIssues({ supplies: true, catalog: true, recipes: true });
+            setInventory([]); setMasterItems([]); setRecipes([]); setBatches([]); setBatchesError(true);
+          } else if (view !== "Tutup Hari") {
+            setError("Koneksi terputus. Data belum dapat diperbarui; coba lagi sebelum mencatat aktivitas.");
+          }
           setCountPlan(null);
           setCloseError(true);
           setDrinkClosePlan(null);
         }
       } finally {
+        window.clearTimeout(timeout);
         if (active) setLoading(false);
       }
     })();
-    return () => { active = false; };
-  }, [locationId, view, productionPeriod, reloadKey]);
+    return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
+  }, [locationId, view, stockSection, stockAudit, productionPeriod, reload]);
   // Master can publish a new recipe while an operator keeps the dashboard open.
   // Refresh the operational source of truth without requiring a logout.
   useEffect(() => {
-    const interval = window.setInterval(
-      () => setReloadKey((key) => key + 1),
-      45_000,
-    );
+    const interval = window.setInterval(() => {
+      if (!document.hidden && !document.querySelector("dialog:modal")) {
+        setReload(current => ({ revision: current.revision + 1, background: true }));
+      }
+    }, 45_000);
     return () => window.clearInterval(interval);
   }, []);
   const recipeVersions = recipes.flatMap((recipe) => {
@@ -405,7 +439,7 @@ export function OperatorOperations({
   }).sort((first, second) => Number(second.expired) - Number(first.expired));
   const expiredCount = preparedBatches.filter((batch) => batch.expired).length;
   const totalReadyBatches = drinkStock?.reduce((sum, stock) => sum + Number(stock.batch_count), 0);
-  const refresh = () => setReloadKey((key) => key + 1);
+  const refresh = () => setReload(current => ({ revision: current.revision + 1, background: false }));
   const productionAction = recipeVersions.length > 0 ? (
     <OperatorActions
       locationId={locationId}
@@ -415,7 +449,7 @@ export function OperatorOperations({
       onActionOpened={navigation?.onActionOpened}
       onCommitted={refresh}
     />
-  ) : !loading && navigation?.requestedAction === "production" ? (
+  ) : !loading && !stockIssues.recipes && navigation?.requestedAction === "production" ? (
     <p className={styles.homeSecondaryNote} role="status">Hubungi Master untuk mengaktifkan resep sebelum mencatat produksi.</p>
   ) : null;
   const productionStock = view === "Stok" ? (
@@ -555,9 +589,16 @@ export function OperatorOperations({
     </section>;
   }
 
-  if (view === "Stok")
+  if (view === "Stok") {
+    const retryStock = () => { setLoading(true); refresh(); };
+    const canReceive = !stockIssues.catalog && masterItems.length > 0;
+    const canAdjustSupplies = !stockIssues.supplies && countItems.length > 0;
+    const issue = stockSection === "supplies"
+      ? [stockIssues.supplies && "Jumlah bahan dan kemasan", stockIssues.catalog && "Daftar item untuk penerimaan"].filter(Boolean).join(" serta ")
+      : [stockIssues.recipes && "Resep produksi", batchesError && "Daftar batch",
+        drinkStockError && "Jumlah batch untuk koreksi"].filter(Boolean).join(" serta ");
     return (
-      <div className={styles.wrap}>
+      <div className={`${styles.wrap} ${styles.stockScreen}`}>
         <time className={styles.homeSecondaryNote} dateTime={todayInJakarta()}>{stockDate.format(now)}</time>
         <nav className={styles.taskTabs} aria-label="Jenis stok">
           <button type="button" aria-pressed={stockSection === "drinks"} onClick={() => openStockSection("drinks")}>
@@ -567,6 +608,10 @@ export function OperatorOperations({
             Bahan &amp; kemasan
           </button>
         </nav>
+        {issue && <div className={styles.stockStatus} role="status">
+          <span>{loading ? "Memuat ulang stok…" : `${issue} belum bisa dimuat.`}</span>
+          <button type="button" className={styles.taskButton} onClick={retryStock} disabled={loading}>Muat ulang stok</button>
+        </div>}
         {stockSection === "drinks" ? (
           <>
             {!loading && !batchesError && expiredCount > 0 && (
@@ -589,9 +634,7 @@ export function OperatorOperations({
                 <span>Kelola batch</span>
               </summary>
               <div className={styles.homeDetailsBody}>
-                {batchesError ? (
-                  <div className={styles.warning}><span role="status">Batch belum dapat dimuat.</span> <button className={styles.taskButton} type="button" onClick={refresh}>Coba lagi</button></div>
-                ) : preparedBatches.length ? (
+                {batchesError ? null : preparedBatches.length ? (
                   <p className={styles.homeSecondaryNote}>Batch kedaluwarsa ditampilkan lebih dulu saat memilih batch untuk dikeluarkan.</p>
                 ) : (
                   <p className={styles.homeSecondaryNote}>{loading ? "Memuat batch…" : "Belum ada batch yang bisa dikeluarkan."}</p>
@@ -622,17 +665,19 @@ export function OperatorOperations({
           </>
         ) : (
           <>
-            <OperatorActions
+            {loading && !masterItems.length && !stockIssues.catalog && <p className={styles.stockPending} role="status">Memuat daftar penerimaan…</p>}
+            {!loading && !stockIssues.catalog && !masterItems.length && <p className={styles.stockPending} role="status">Belum ada item penerimaan. Hubungi Master untuk menambahkan bahan atau kemasan.</p>}
+            {(canReceive || canAdjustSupplies) && <OperatorActions
               locationId={locationId}
               recipeVersions={recipeVersions}
               ingredientItems={countItems}
               receiveItems={masterItems}
-              requestedAction={!loading && navigation?.requestedAction === "receive" ? "receive" : undefined}
+              requestedAction={!loading && canReceive && navigation?.requestedAction === "receive" ? "receive" : undefined}
               onActionOpened={navigation?.onActionOpened}
-              visibleKinds={["receive", ...(countItems.length ? ["adjust_ingredient" as const] : [])]}
+              visibleKinds={[...(canReceive ? ["receive" as const] : []), ...(canAdjustSupplies ? ["adjust_ingredient" as const] : [])]}
               onCommitted={refresh}
-            />
-            <article className={styles.panel}>
+            />}
+            {!stockIssues.supplies && <article className={`${styles.panel} ${styles.supplyList}`}>
               <h3>Stok dapur saat ini</h3>
               {inventory.length ? (
                 [...inventory]
@@ -652,27 +697,32 @@ export function OperatorOperations({
                     </div>
                   ))
               ) : (
-                <p>{loading ? "Memuat bahan dan kemasan…" : "Belum ada bahan atau kemasan tercatat."}</p>
+                <p role="status">{loading ? "Memuat bahan dan kemasan…" : "Belum ada stok tercatat. Gunakan Terima stok saat barang datang."}</p>
               )}
-            </article>
+            </article>}
             <details className={styles.homeDetails} key="inventory-tools">
               <summary><span>Hitung fisik dan stok terbuang</span></summary>
               <div className={styles.homeDetailsBody}>
-                <OperatorActions
-                  locationId={locationId}
-                  recipeVersions={recipeVersions}
-                  countItems={countItems}
-                  countPlan={countPlan}
-                  preparedBatches={preparedBatches}
-                  visibleKinds={["count", "waste"]}
-                  onCommitted={refresh}
-                />
+                {loading && !countPlan ? <p role="status">Memuat pemeriksaan stok…</p> : (
+                  <>
+                    {!countPlan && <div className={styles.stockStatus} role="status">
+                      <span>Daftar hitung fisik belum bisa dimuat.</span>
+                      <button type="button" className={styles.taskButton} onClick={retryStock}>Coba lagi</button>
+                    </div>}
+                    <OperatorActions locationId={locationId} recipeVersions={recipeVersions} countItems={countItems}
+                      countPlan={countPlan} preparedBatches={preparedBatches}
+                      visibleKinds={[...(countPlan ? ["count" as const] : []),
+                        ...((!stockIssues.supplies && countItems.length) || (!batchesError && preparedBatches.length) ? ["waste" as const] : [])]}
+                      onCommitted={refresh} />
+                  </>
+                )}
               </div>
             </details>
           </>
         )}
       </div>
     );
+  }
   if (view === "Resep") {
     const recipe = recipes.find((item) => item.id === selectedRecipeId);
     const version = recipe?.recipe_versions.find((item) => item.version === recipe.active_version);
@@ -709,7 +759,6 @@ export function OperatorOperations({
   const cashEstimate = savedCashDay ? savedCashDay.openingCash + todayPayments.cash + savedCashDay.incomeTotal - savedCashDay.expenseTotal : null;
   return (
     <div className={styles.wrap}>
-      <OperatorCashDay key={`${locationId}-${closeStatus.closed ? "closed" : "open"}`} locationId={locationId} onCommitted={refresh} />
       {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Lihat hasilnya di detail pemeriksaan.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : <p>Hitung sisa gelas setiap minuman, lalu cocokkan tunai dan QRIS.</p>}
       {!closeBlockedReason && drinkClosePlan ? <OperatorActions
         locationId={locationId}
@@ -721,8 +770,8 @@ export function OperatorOperations({
         visibleKinds={["close"]}
         onCommitted={refresh}
       /> : null}
-      {drinkClosePlan?.closed && <article className={styles.panel} aria-label="Sisa minuman saat tutup">
-        <h3>Sisa minuman saat tutup</h3>
+      {drinkClosePlan?.closed && <article className={styles.panel} aria-label="Rekonsiliasi stok minuman">
+        <h3>Rekonsiliasi stok minuman</h3>
         {drinkClosePlan.recorded ? drinkClosePlan.drinks.length ? drinkClosePlan.drinks.map(drink => (
           <div className={styles.row} key={drink.recipe_id}>
             <div><strong>{drink.name}</strong><small>Seharusnya {quantity.format(drink.expected_cups)} gelas</small></div>
@@ -731,6 +780,7 @@ export function OperatorOperations({
             </div>
           </div>)) : <p>Tidak ada sisa minuman saat diperiksa.</p> : <p>Jumlah gelas belum dicatat pada penutupan lama ini.</p>}
       </article>}
+      <OperatorCashDay key={`${locationId}-${closeStatus.closed ? "closed" : "open"}`} locationId={locationId} onCommitted={refresh} />
       <details className={styles.panel}>
         <summary>Detail pemeriksaan</summary>
         <p>{today}</p>

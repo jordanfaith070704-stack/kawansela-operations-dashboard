@@ -440,3 +440,17 @@
 
 .expiredNotice { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px 12px; padding:10px 14px; border:1px solid #d9b390; border-left:4px solid #cc5a23; border-radius:12px; background:#fff0df; color:#593418; }
 .expiredNotice .taskButton { min-height:44px; padding:6px 10px; border-color:#be825d; background:#fff9f0; color:#613414; }
+
+.stockScreen .taskTabs { display:grid; grid-template-columns:1fr 1.2fr; gap:6px; margin:0; }
+.stockScreen .taskTabs button { min-width:0; padding:8px 10px; }
+.stockStatus { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding:10px 12px; border:1px solid #d7b993; border-radius:11px; background:#fff5e4; color:#583b1d; }
+.stockStatus .taskButton { min-height:44px; padding:6px 10px; }
+.stockPending { margin:0; padding:8px 0; color:var(--muted); }
+.supplyList .row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; }
+.supplyList .row strong { overflow-wrap:anywhere; }
+.supplyList .quantity { text-align:right; margin:0; }
+@media (max-width:360px) {
+  .stockScreen .homeDetailsBody { padding:0 10px 12px; }
+  .stockScreen .homeDetails > summary { padding:9px 11px; min-height:48px; }
+  .stockScreen .expiredNotice .taskButton { width:100%; }
+}

@@ -180,7 +180,7 @@ const guides = {
           ],
         },
         steps: [
-          "Di Pengaturan → Tutup hari, hitung berapa gelas penuh yang masih bisa dituang dari batch layak jual untuk tiap menu. Isi 0 jika habis, meskipun masih ada cup atau tutup.",
+          "Di Pengaturan → Tutup hari, isi Sisa fisik per menu dalam gelas penuh. Isi 0 jika habis. Bandingkan dengan jumlah Seharusnya dan periksa selisihnya.",
           "Hitung uang tunai fisik dan cek QRIS. Isi hasil yang sebenarnya, lalu periksa selisih.",
           "Simpan penutupan setelah jumlah gelas dan pembayaran diperiksa. Untuk menghitung bahan atau kemasan, buka Stok → Bahan & kemasan → Hitung fisik dan stok terbuang.",
         ],

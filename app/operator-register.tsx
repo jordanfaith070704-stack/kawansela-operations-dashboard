@@ -62,11 +62,12 @@ type CartLine = RegisterOrderItem & { name: string };
 type OrderAttempt = {
   kind: "order";
   requestId: string;
+  startedAt?: number;
   items: CartLine[];
   paymentMethod: RegisterPayment;
 };
 type LegacyAttempt = { kind: "legacy"; sale: RegisterSale; productName: string };
-type PendingAttempt = OrderAttempt | LegacyAttempt;
+type PendingAttempt = (OrderAttempt | LegacyAttempt) & { deviceCopy?: boolean };
 
 const payments = { cash: "Tunai", qris_static: "QRIS" } as const;
 const currency = new Intl.NumberFormat("id-ID", {
@@ -110,9 +111,8 @@ function isSaleLine(value: RegisterOrderItem | null | undefined): value is Regis
   );
 }
 
-function readPendingAttempt(key: string): PendingAttempt | null {
+function parsePendingAttempt(raw: string | null): PendingAttempt | null {
   try {
-    const raw = window.sessionStorage.getItem(key);
     const value = raw ? JSON.parse(raw) : null;
     if (!value || typeof value !== "object") return null;
     if (value.kind === "order") {
@@ -131,19 +131,77 @@ function readPendingAttempt(key: string): PendingAttempt | null {
       typeof legacy.productName !== "string" || !isSaleLine(legacy.sale) ||
       typeof legacy.sale.requestId !== "string" || !isPayment(legacy.sale.paymentMethod)
     ) return null;
-    return { kind: "legacy", sale: legacy.sale, productName: legacy.productName };
+    return { kind: "legacy", sale: legacy.sale, productName: legacy.productName, deviceCopy: value.deviceCopy === true };
   } catch {
     return null;
   }
 }
 
-function savePendingAttempt(key: string | undefined, attempt: PendingAttempt | null) {
-  if (!key) return;
+function requestIdOf(attempt: PendingAttempt) {
+  return attempt.kind === "order" ? attempt.requestId : attempt.sale.requestId;
+}
+
+function readPendingAttempt(key: string): PendingAttempt | null {
   try {
-    if (attempt) window.sessionStorage.setItem(key, JSON.stringify(attempt));
-    else window.sessionStorage.removeItem(key);
+    const sameTab = parsePendingAttempt(window.sessionStorage.getItem(key));
+    if (sameTab) {
+      if (sameTab.deviceCopy !== true) return sameTab;
+      try {
+        if (window.localStorage.getItem(key + ":" + requestIdOf(sameTab)) !== null) return sameTab;
+      } catch {
+        return sameTab;
+      }
+      // A different tab has already resolved this shared attempt.
+      window.sessionStorage.removeItem(key);
+    }
   } catch {
-    // The attempt can still be retried while this view is mounted.
+    // Recovery can still use this device's copy.
+  }
+  try {
+    const storage = window.localStorage;
+    const prefix = key + ":";
+    for (let i = 0; i < storage.length; i++) {
+      const entry = storage.key(i);
+      if (!entry?.startsWith(prefix)) continue;
+      const attempt = parsePendingAttempt(storage.getItem(entry));
+      if (attempt && entry === prefix + requestIdOf(attempt)) return { ...attempt, deviceCopy: true };
+    }
+  } catch {
+    // Storage may be disabled by the browser.
+  }
+  return null;
+}
+
+function rememberPendingAttempt(key: string | undefined, attempt: PendingAttempt) {
+  if (!key) return;
+  let deviceCopy = false;
+  try {
+    // Independent tabs can each have an outstanding receipt.
+    window.localStorage.setItem(key + ":" + requestIdOf(attempt), JSON.stringify(attempt));
+    deviceCopy = true;
+  } catch {
+    // Fall back to same-tab recovery.
+  }
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify({ ...attempt, deviceCopy }));
+  } catch {
+    // The in-memory copy remains available if both stores are restricted.
+  }
+}
+
+function forgetPendingAttempt(key: string | undefined, attempt: PendingAttempt) {
+  if (!key) return;
+  const id = requestIdOf(attempt);
+  try {
+    window.localStorage.removeItem(key + ":" + id);
+  } catch {
+    // Replaying this ID remains idempotent.
+  }
+  try {
+    const sameTab = parsePendingAttempt(window.sessionStorage.getItem(key));
+    if (sameTab && requestIdOf(sameTab) === id) window.sessionStorage.removeItem(key);
+  } catch {
+    // The other copy may already have been removed.
   }
 }
 
@@ -197,6 +255,7 @@ export function OperatorRegister({
     if (!pendingStorageKey) return;
     const attempt = readPendingAttempt(pendingStorageKey);
     if (attempt) {
+      if (!attempt.deviceCopy) rememberPendingAttempt(pendingStorageKey, attempt);
       const items = attemptLines(attempt);
       cartRef.current = items;
       retryRef.current = attempt;
@@ -214,6 +273,9 @@ export function OperatorRegister({
   const packagingLimit = availablePackaging === undefined ? maxProducts * maxLineQuantity : availablePackaging ?? 0;
   const count = totalCups(cart);
   const price = totalPrice(cart);
+  const retryTime = retry?.kind === "order" && typeof retry.startedAt === "number" ? new Date(retry.startedAt) : null;
+  const priorDay = retryTime && Number.isFinite(retryTime.getTime()) && clock.date.format(retryTime) !== clock.date.format(now)
+    ? clock.label.format(retryTime) : null;
   const locked = pending || retry !== null;
   const packagingShort = count > packagingLimit;
   const stockShort = cart.some((line) => line.quantity > productLimit(catalog.get(line.productId)));
@@ -278,13 +340,14 @@ export function OperatorRegister({
           return line.quantity > productLimit(item) || item?.price !== line.expectedUnitPrice;
         })
       ) return;
-      attempt = { kind: "order", requestId: crypto.randomUUID(), items, paymentMethod: payment };
+      attempt = { kind: "order", requestId: crypto.randomUUID(), startedAt: Date.now(), items, paymentMethod: payment };
+      rememberPendingAttempt(pendingStorageKey, attempt);
     }
 
     sending.current = true;
-    savePendingAttempt(pendingStorageKey, attempt);
     setPending(true);
     setFeedback(null);
+    const nextPending = () => pendingStorageKey ? readPendingAttempt(pendingStorageKey) : null;
     try {
       const result = attempt.kind === "legacy" ? await onSubmit(attempt.sale) : await onSubmitOrder({
         requestId: attempt.requestId,
@@ -292,10 +355,14 @@ export function OperatorRegister({
         items: attempt.items.map(({ productId, quantity, expectedUnitPrice }) => ({ productId, quantity, expectedUnitPrice })),
       });
       if (!result.ok) {
-        if (!result.retryable) savePendingAttempt(pendingStorageKey, null);
-        retryRef.current = result.retryable ? attempt : null;
+        if (!result.retryable) forgetPendingAttempt(pendingStorageKey, attempt);
+        const next = result.retryable ? null : nextPending();
+        retryRef.current = result.retryable ? attempt : next;
         setRetry(retryRef.current);
-        setFeedback({ kind: "error", text: result.message });
+        if (next) updateCart(attemptLines(next));
+        setFeedback({ kind: "error", text: next
+          ? `${result.message} Masih ada transaksi lain yang perlu dikonfirmasi.`
+          : result.message });
         return;
       }
 
@@ -304,7 +371,15 @@ export function OperatorRegister({
       const sold = saved.length === 1
         ? `${number.format(saved[0].quantity)} ${saved[0].name}`
         : `${number.format(totalCups(saved))} gelas`;
-      savePendingAttempt(pendingStorageKey, null);
+      forgetPendingAttempt(pendingStorageKey, attempt);
+      const next = nextPending();
+      if (next && requestIdOf(next) !== requestIdOf(attempt)) {
+        retryRef.current = next;
+        setRetry(next);
+        updateCart(attemptLines(next));
+        setFeedback({ kind: "error", text: "Satu transaksi tersimpan. Masih ada transaksi lain yang perlu dikonfirmasi." });
+        return;
+      }
       retryRef.current = null;
       setRetry(null);
       updateCart([]);
@@ -448,6 +523,10 @@ export function OperatorRegister({
               : "Stok minuman tidak cukup. Sesuaikan jumlah di rincian pesanan."}</p>
           ) : null}
 
+          {priorDay && <p className={styles.notice} role="status">
+            Transaksi ini dimulai pada {priorDay}. Periksa struknya di Laporan.
+            Jika belum tercatat, simpan ulang akan memakai tanggal hari ini.
+          </p>}
           {pending || retry ? (
             <button type="button" className={styles.payCash} disabled={pending} onClick={() => void savePayment()}>
               {pending ? "Menyimpan…" : "Coba simpan lagi"}

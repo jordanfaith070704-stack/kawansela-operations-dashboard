@@ -183,7 +183,7 @@ export function DashboardShell({
         </div>
       ) : null}
       <main className={styles.main}>
-        <div className={styles.pageBar} data-coach-tool={active === "Coach" ? route.coachTool : undefined}>
+        <div className={styles.pageBar} data-root-page={!parent || undefined} data-coach-tool={active === "Coach" ? route.coachTool : undefined}>
           <div>
             {(!isMaster || active === "Coach") && backLabel ? (
               <button className={styles.operatorBack} type="button" onClick={goBack}>

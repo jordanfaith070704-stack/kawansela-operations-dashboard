@@ -146,5 +146,8 @@
 .closeDrinks h4 { margin: 0; color: #244d36; }
 .fields label.closeDrinkRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, 28%); align-items: center; gap: 8px; }
 .closeDrinkRow small { display: block; font-size: 12px; font-weight: 500; }
+.closeDrinkRow small[data-variance="true"] { color: #8b331e; font-weight: 750; }
+.physicalCount { display: grid; gap: 4px; }
+.closePaymentHeading { margin: 0; color: #244d36; }
 .fields label.closeNoDrinks { display: flex; align-items: center; gap: 9px; }
 .closeNoDrinks input[type="checkbox"] { width: 20px; height: 20px; min-height: 20px; flex: none; }

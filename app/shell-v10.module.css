@@ -95,7 +95,11 @@
 .mobileHeader { grid-template-columns: minmax(0, 1fr) auto; }
 .operatorShell .nav,
 .operatorShell .mobileNav { display: none; }
-.operatorShell { --operator-nav-height: calc(64px + env(safe-area-inset-bottom, 0px)); }
+:global(html):has(.operatorShell) {
+  --operator-nav-height: calc(64px + env(safe-area-inset-bottom, 0px));
+  --operator-header-height: 76px;
+  scroll-padding-block: calc(var(--operator-header-height) + 8px) calc(var(--operator-nav-height) + 8px);
+}
 .operatorShell .header { border-bottom: 3px solid var(--brand); }
 .operatorShell .main { max-width: 760px; padding-bottom: calc(24px + var(--operator-nav-height)); }
 .operatorShell .pageBar { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
@@ -151,6 +155,11 @@
 @media (max-width: 600px) {
   .header { min-height: 66px; padding: 7px 16px; }
   .brand { font-size: 27px; }
+  :global(html):has(.operatorShell) { --operator-header-height: 56px; }
+  .operatorShell .header { min-height: var(--operator-header-height); }
+  .operatorShell .main { padding-top: 14px; }
+  .operatorShell .pageBar[data-root-page] { flex-wrap: nowrap; }
+  .operatorShell .pageBar[data-root-page] > div { flex: 1; }
   .account { font-size: 13px; gap: 5px; max-width: 155px; }
   .accountButton { font-size: 14px; padding-inline: 10px; }
   .main { padding: 20px 16px 44px; }
@@ -162,7 +171,15 @@
   .operatorTabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
   .operatorTabs button { min-width: 0; padding-inline: 6px; }
 }
-@media (prefers-reduced-motion: reduce) { .app *, .app *::before, .app *::after { scroll-behavior: auto; transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .app *,
+  .app *::before,
+  .app *::after {
+    animation: none;
+    scroll-behavior: auto;
+    transition: none;
+  }
+}
 
 
 .operatorShell .pageBar { flex-direction:row; align-items:center; gap:12px; margin-bottom:16px; }

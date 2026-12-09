@@ -131,6 +131,7 @@ async function completeHistoryRows(
   locationId: string | null,
   salesRows: Sale[],
   requireComplete = false,
+  signal?: AbortSignal,
 ) {
   const rows = salesRows.slice(0, historyRowLimit);
   const cutoff = salesRows[historyRowLimit]?.occurred_at;
@@ -147,6 +148,7 @@ async function completeHistoryRows(
       .order("external_id", { ascending: false }).order("id")
       .range(offset, offset + pageSize - 1);
     if (locationId) query = query.eq("location_id", locationId);
+    if (signal) query = query.abortSignal(signal);
     const { data, error } = await query;
     if (error) {
       if (requireComplete) throw error;
@@ -424,9 +426,12 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
     historyElement.current.querySelector("summary")?.focus();
   }, [initialHistoryOpen, locationId]);
   const lastUpdatedRef = useRef<Date | null>(null);
-  const requestIdRef = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
   const load = useCallback(async (quiet = false): Promise<void> => {
-    const requestId = ++requestIdRef.current;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
     if (quiet) setRefreshing(true);
     else {
       setLoading(true);
@@ -443,10 +448,11 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
       const db = createClient();
       let reportTimeZone = "Asia/Jakarta";
       if (locationId) {
-        const { data: location } = await db.from("locations").select("timezone").eq("id", locationId).maybeSingle();
+        const { data: location } = await db.from("locations").select("timezone").eq("id", locationId).abortSignal(controller.signal).maybeSingle();
         reportTimeZone = location?.timezone ?? reportTimeZone;
       }
-      if (requestId !== requestIdRef.current) return;
+      if (activeRequest.current !== controller) return;
+      if (controller.signal.aborted) throw new Error("Report timed out");
       setDisplayTimeZone(reportTimeZone);
       const start = periodStart(period, reportTimeZone);
       let query = db.from("sales")
@@ -458,20 +464,20 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         .limit(historyRowLimit + 1);
       if (locationId) query = query.eq("location_id", locationId);
       const [salesResult, rollupResult, productResult, cartPerformanceResult] = await Promise.all([
-        query,
-        db.rpc("get_sales_rollup", { p_location_id: locationId, p_period: period }),
+        query.abortSignal(controller.signal),
+        db.rpc("get_sales_rollup", { p_location_id: locationId, p_period: period }).abortSignal(controller.signal),
         master && period === "day"
           ? Promise.resolve({ data: [], error: null })
-          : db.rpc("get_sales_product_recap", { p_location_id: locationId, p_period: period }),
+          : db.rpc("get_sales_product_recap", { p_location_id: locationId, p_period: period }).abortSignal(controller.signal),
         period === "day" || !master
           ? Promise.resolve({ data: [], error: null })
-          : db.rpc("get_cart_sales_performance", { p_period: period }),
+          : db.rpc("get_cart_sales_performance", { p_period: period }).abortSignal(controller.signal),
       ]);
-      if (requestId !== requestIdRef.current) return;
+      if (activeRequest.current !== controller) return;
       if (!salesResult.error) {
         const salesRows = (salesResult.data ?? []) as unknown as Sale[];
-        const history = await completeHistoryRows(db, locationId, salesRows);
-        if (requestId !== requestIdRef.current) return;
+        const history = await completeHistoryRows(db, locationId, salesRows, false, controller.signal);
+        if (activeRequest.current !== controller) return;
         setHistoryLimited(salesRows.length > historyRowLimit);
         setRows(history);
       }
@@ -502,7 +508,7 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         active_days: Number(row.active_days),
       })));
       setCartPerformanceError(Boolean(cartPerformanceResult.error));
-      if (rollupResult.error || salesResult.error) {
+      if (rollupResult.error || salesResult.error || controller.signal.aborted) {
         setError(lastUpdatedRef.current
           ? "Pembaruan belum lengkap. Sebagian angka memakai data terakhir."
           : "Sebagian data penjualan belum dapat dimuat.");
@@ -512,12 +518,14 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         setLastUpdatedAt(updatedAt);
       }
     } catch {
-      if (requestId !== requestIdRef.current) return;
+      if (activeRequest.current !== controller) return;
       setError(lastUpdatedRef.current
         ? "Pembaruan belum berhasil. Angka memakai data terakhir."
         : "Penjualan belum dapat dimuat.");
     } finally {
-      if (requestId === requestIdRef.current) {
+      window.clearTimeout(timeout);
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
         setLoading(false);
         setRefreshing(false);
       }
@@ -527,14 +535,16 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
   useEffect(() => {
     void load();
     const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") void load(true);
+      // A slow report can take longer than the refresh interval.
+      if (document.visibilityState === "visible" && !activeRequest.current) void load(true);
     };
     const interval = window.setInterval(refreshWhenVisible, period === "day" ? 15_000 : 60_000);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
-      requestIdRef.current += 1;
+      activeRequest.current?.abort();
+      activeRequest.current = null;
     };
   }, [load, period]);
 

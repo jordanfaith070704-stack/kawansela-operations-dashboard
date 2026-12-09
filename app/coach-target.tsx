@@ -81,15 +81,26 @@ export function CoachTarget({
   onUpdate: (next: Plan) => void;
   onEditCosts: () => void;
 }) {
+  const selected = plan.targetBasis ?? "actual";
   const [history, setHistory] = useState<History | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [recalculated, setRecalculated] = useState(false);
+  function refreshHistory() {
+    setRefreshing(true);
+    setAttempt(current => current + 1);
+  }
   useEffect(() => {
+    if (selected !== "actual") {
+      setRefreshing(false);
+      return;
+    }
+    setRefreshing(true);
     const controller = new AbortController();
     let active = true;
     const timer = window.setTimeout(() => controller.abort(), 12000);
     setFailed(false);
-    setHistory(null);
     async function read() {
       try {
         const response = await createClient()
@@ -104,8 +115,12 @@ export function CoachTarget({
           throw Error();
         if (active) setHistory(response.data);
       } catch {
-        if (active) setFailed(true);
+        if (active) {
+          setFailed(true);
+          setHistory(null);
+        }
       } finally {
+        if (active) setRefreshing(false);
         window.clearTimeout(timer);
       }
     }
@@ -115,7 +130,7 @@ export function CoachTarget({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [locationId, attempt]);
+  }, [locationId, attempt, selected]);
 
   const group = useId();
   const currentKey = plan.recipeId ?? "s:" + id;
@@ -144,7 +159,6 @@ export function CoachTarget({
   const single = mixTotals([{ cups: 1, price: recipe.price, hpp: recipe.hpp }]);
   const actual = averageProjection(history ?? empty, plan);
   const hasMix = (mix.cups ?? 0) > 0;
-  const selected = plan.targetBasis ?? "actual";
   const useHistory = selected === "actual" && actual.margin !== null;
   const useMix = selected === "mix" && hasMix;
   const fromMenu = averageProjection(useMix ? mix : { ...single, days: 0 }, plan);
@@ -186,6 +200,16 @@ export function CoachTarget({
       </> : <p className={styles.heroMonth}><b>{issue}</b></p>}
       <p className={styles.heroBasis}>{source}{margin !== null && <> · Untung {asMoney(margin)}/gelas</>}</p>
     </div>
+    <button className={styles.link} type="button" disabled={refreshing && selected === "actual"}
+      onClick={() => {
+        setRecalculated(true);
+        if (selected === "actual") refreshHistory();
+      }}>{refreshing && selected === "actual" && recalculated ? "Memuat data Kasir…" : "Hitung ulang"}</button>
+    {recalculated && <p className={styles.note} role="status">
+      {selected === "actual" && refreshing ? "Mengambil penjualan terbaru." :
+        selected === "actual" && failed ? "Data Kasir belum bisa dimuat. Coba Hitung ulang lagi." :
+        forecast.daily === null ? issue : `Target dihitung ulang. ${quantity.format(forecast.daily)} gelas per hari.`}
+    </p>}
     {forecast.daily === null &&
       <button className={styles.link} type="button" onClick={() => reveal(missingGoal ? "goal" : expenses === null ? "expenses" : "basis")}>{issue} →</button>}
     <div className={styles.settings}>
@@ -211,6 +235,7 @@ export function CoachTarget({
             <select className={styles.basisSelect} value={selected}
               onChange={event => {
                 const targetBasis = event.target.value as Plan["targetBasis"];
+                setRecalculated(false);
                 onUpdate({ ...plan, targetBasis, targetMargin: targetBasis === "manual"
                   ? plan.targetMargin ?? exampleMargin
                   : targetMarginValue(plan.targetMargin) === null ? undefined : plan.targetMargin });
@@ -224,7 +249,7 @@ export function CoachTarget({
             Harga jual dan HPP rata-rata dihitung per gelas terjual dari 7 hari terakhir yang sudah lewat. Menu yang lebih laku punya bobot lebih besar.
           </p>}
           {selected === "actual" && <p className={styles.note}>
-            {failed ? <>Data Kasir belum tersedia. <button type="button" className={styles.link} onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></> :
+            {failed ? "Data Kasir belum tersedia. Ketuk Hitung ulang untuk mencoba lagi." :
               !history ? "Memuat rata-rata Kasir…" :
               useHistory ? <>{shortDate.formatRange(new Date(history.start + "T00:00:00Z"), new Date(history.end + "T00:00:00Z"))} · {quantity.format(history.cups ?? 0)} gelas terjual.</> :
               history.cups ? "HPP penjualan belum lengkap. Target memakai dasar hitungan yang tertulis di kartu." : "Belum ada penjualan. Target memakai dasar hitungan yang tertulis di kartu."}

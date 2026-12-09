@@ -105,5 +105,22 @@ begin
     raise exception 'Live menu should count valid prepared portions and refunds across midnight: %',drink;
   end if;
   reset role;
+
+  -- An opened day with no sales/close contributes zero. Overlapping sales,
+  -- opening and close evidence still contributes just one operating date.
+  insert into public.operator_days(location_id,business_date,opening_cash,opened_by,opened_at) values
+    (site,local_now::date-7,0,actor,as_of-interval '7 days'),
+    (site,local_now::date-1,0,actor,as_of-interval '1 day'),
+    (site,local_now::date-3,0,actor,as_of-interval '3 days'),
+    (site,local_now::date-8,0,actor,as_of-interval '8 days'),
+    (site,local_now::date,0,actor,as_of),
+    (other_site,local_now::date-5,0,actor,as_of-interval '5 days');
+  set local role authenticated;
+  snapshot := public.get_kawan_coach_live(site);
+  if (snapshot->>'baselineDays')::int is distinct from 4
+    or (snapshot->>'baselineCups')::numeric is distinct from 2.3::numeric then
+    raise exception 'Opening-only day missing or duplicate/out-of-window site counted: %',snapshot;
+  end if;
+  reset role;
 end $$;
 rollback;

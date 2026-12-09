@@ -42,17 +42,31 @@ export function GuideVideo({ name, file, transcript }: {
   name: string; file: string; transcript: readonly string[];
 }) {
   const player = useRef<HTMLVideoElement>(null);
+  const textGuide = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     const video = player.current;
     return () => { video?.pause(); };
   }, []);
   return <>
-    <video ref={player} className={styles.video} controls playsInline preload="metadata"
+    <video ref={player} className={styles.video} width={528} height={548} controls playsInline preload="none"
       aria-label={`Video panduan ${name}`} poster={`/panduan/${file}.webp`} src={`/panduan/${file}.mp4`}
-      onError={() => setError(true)} />
-    {error && <p role="status">Video belum bisa diputar. Baca langkahnya di bawah.</p>}
-    <details className={styles.transcript}>
+      onError={() => {
+        setError(true);
+        if (textGuide.current) textGuide.current.open = true;
+      }}
+      onPlaying={() => setError(false)} />
+    {error && <>
+      <p role="status">Video belum bisa diputar. Langkahnya tersedia di Teks video.</p>
+      <button className={styles.back} type="button" onClick={() => {
+        const video = player.current;
+        if (!video) return;
+        video.focus({ preventScroll: true });
+        video.load();
+        void video.play().catch(() => { /* Native controls and the text guide remain available. */ });
+      }}>Coba putar lagi</button>
+    </>}
+    <details ref={textGuide} className={styles.transcript}>
       <summary>Teks video</summary>
       <ol>{transcript.map(step => <li key={step}>{step}</li>)}</ol>
     </details>

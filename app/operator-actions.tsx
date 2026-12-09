@@ -183,7 +183,7 @@ const actionDetails: Record<ActionKind, { title: string; detail: string; summary
   adjust_ingredient: { title: "Edit stok bahan & kemasan", detail: "Masukkan jumlah yang tersedia sekarang.", summary: "" },
   waste: { title: "Catat terbuang", detail: "Catat bahan, kemasan, atau minuman yang dibuang.", summary: "Tumpah, rusak, kedaluwarsa" },
   count: { title: "Hitung fisik", detail: "Hitung bahan dan kemasan, lalu periksa selisihnya.", summary: "Cocokkan dengan stok fisik" },
-  close: { title: "Tutup hari", detail: "Hitung sisa minuman yang masih bisa dijual, lalu cocokkan tunai dan QRIS.", summary: "Sisa minuman, tunai & QRIS" },
+  close: { title: "Tutup hari", detail: "Cocokkan sisa minuman, tunai, dan QRIS sebelum menyimpan.", summary: "Rekonsiliasi stok minuman, tunai, dan QRIS" },
 };
 
 function localBusinessDate(timeZone = "Asia/Jakarta") {
@@ -1347,11 +1347,13 @@ export function OperatorActions({
 
               {active === "close" ? (
                 <>
-                  <label>Tanggal operasional<input name="businessDate" type="date" value={businessDate} readOnly aria-describedby="close-date-help" required /></label>
-                  <p className={styles.help} id="close-date-help">{cashDay ? "Tanggal dan modal mengikuti catatan buka hari. Uang masuk dan pengeluaran diambil dari catatan kas gerobak." : "Formulir ini khusus hari ini agar sesuai dengan angka penjualan yang ditampilkan. Hubungi admin untuk meninjau hari sebelumnya."}</p>
+                  <input name="businessDate" type="hidden" value={businessDate} />
+                  <p className={styles.help}><time dateTime={businessDate}>
+                    {new Date(businessDate + "T12:00:00Z").toLocaleDateString("id-ID", { dateStyle: "long", timeZone: "UTC" })}
+                  </time></p>
                   <div className={styles.closeDrinks}>
-                    <h4>Sisa minuman siap jual</h4>
-                    <p className={styles.help}>Hitung gelas penuh yang masih bisa dituang dari batch layak jual di dapur. Isi 0 jika habis. Jumlah cup dan tutup tidak membatasi hitungan ini.</p>
+                    <h4>Rekonsiliasi stok minuman</h4>
+                    <p className={styles.help}>Isi sisa fisik per menu dalam gelas penuh. Kalau habis, isi 0.</p>
                     {closeSnapshot?.drinks.map(drink => {
                       const value = drinkValues[drink.recipe_id] ?? "";
                       const actual = Number(value);
@@ -1359,12 +1361,17 @@ export function OperatorActions({
                         ? actual - drink.expected_cups : null;
                       return <label className={styles.closeDrinkRow} key={drink.recipe_id}>
                         <span>{drink.name}<small>Seharusnya {drink.expected_cups} gelas</small>
-                          <small aria-live="polite">{variance === null ? "Isi sisa fisik" : variance === 0 ? "Sesuai" :
-                            `Selisih ${variance > 0 ? "+" : ""}${variance} gelas`}</small>
+                          <small aria-live="polite" data-variance={variance !== null && variance !== 0}>
+                            {variance === null ? "Selisih —" : variance === 0 ? "Sesuai" :
+                              `Selisih ${variance > 0 ? "+" : ""}${variance} gelas`}
+                          </small>
                         </span>
-                        <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" required
-                          aria-label={`Sisa ${drink.name} (gelas)`} placeholder="Gelas" value={value}
-                          onChange={event => setDrinkValues({ ...drinkValues, [drink.recipe_id]: event.target.value })} />
+                        <span className={styles.physicalCount}>
+                          <small>Sisa fisik</small>
+                          <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" required
+                            aria-label={`Sisa ${drink.name} (gelas)`} placeholder="Gelas" value={value}
+                            onChange={event => setDrinkValues({ ...drinkValues, [drink.recipe_id]: event.target.value })} />
+                        </span>
                       </label>;
                     })}
                     {closeSnapshot && !closeSnapshot.drinks.length && <label className={styles.closeNoDrinks}>
@@ -1372,6 +1379,7 @@ export function OperatorActions({
                       <span>Saya sudah memeriksa dapur dan tidak ada sisa minuman.</span>
                     </label>}
                   </div>
+                  <h4 className={styles.closePaymentHeading}>Rekonsiliasi tunai dan QRIS</h4>
                   <div className={styles.moneyGrid}>
                     <label>Modal tunai awal (Rp)<input name="openingCash" type="number" min="0" step="1" inputMode="numeric" value={cashDay?.openingCash ?? reconciliationValues.opening} readOnly={Boolean(cashDay)} onChange={(event) => setReconciliationValues((value) => ({ ...value, opening: Number(event.target.value) || 0 }))} required /></label>
                     <label>Seluruh uang fisik (Rp)<input name="actualCash" type="number" min="0" step="1" inputMode="numeric" placeholder="Hasil hitung uang, termasuk modal" onChange={(event) => { setReconciliationValues((value) => ({ ...value, cash: Number(event.target.value) || 0 })); setReconciliationEntered((value) => ({ ...value, cash: event.target.value !== "" })); }} required /></label>
