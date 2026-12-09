@@ -12,6 +12,7 @@ import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator
 import { OperatorRegisterScreen } from "./operator-register-screen";
 import { MasterOverview } from "./master-overview";
 import { SalesView } from "./sales-view";
+import { coachTools, type CoachTool } from "./coach-tools";
 import { OperatorBusinessReport } from "./operator-business-report";
 import { OperatorOperations, type StockSection } from "./operator-operations";
 import { MasterCatalog } from "./master-catalog";
@@ -29,6 +30,7 @@ type Props = {
   locationMeta: string;
 };
 type DashboardSubview = {
+  coachTool?: CoachTool;
   stockSection?: StockSection;
   guideStockAction?: "receive" | "production";
   recipeId?: string;
@@ -42,6 +44,7 @@ type DashboardSubview = {
 type DashboardRoute = DashboardSubview & { view: string; parent?: DashboardRoute };
 
 function backDestination(route: DashboardRoute) {
+  if (route.view === "Kawan Coach" && route.coachTool) return coachTools[route.coachTool].title;
   if (route.view === "Stok") return route.stockSection === "supplies" ? "Bahan & kemasan" : "Stok minuman";
   if (route.view === "Hari Ini") return "Beranda";
   if (route.view === "Resep") return "daftar resep";
@@ -92,7 +95,8 @@ export function DashboardShell({
   const [editingPrice, setEditingPrice] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousRoute = useRef(route);
-  const pageTitle = active === "Penjualan" ? "Laporan penjualan"
+  const pageTitle = active === "Kawan Coach" && route.coachTool ? coachTools[route.coachTool].title
+    : active === "Penjualan" ? "Laporan penjualan"
     : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
   const backLabel = parent && !(active === "Harga jual" && editingPrice) ? backDestination(parent) : null;
 
@@ -195,7 +199,7 @@ export function DashboardShell({
       <main className={styles.main}>
         <div className={styles.pageBar}>
           <div>
-            {!isMaster && backLabel ? (
+            {(!isMaster || active === "Kawan Coach") && backLabel ? (
               <button className={styles.operatorBack} type="button" onClick={goBack}>
                 <span aria-hidden="true">←</span>
                 Kembali ke {backLabel}
@@ -229,7 +233,7 @@ export function DashboardShell({
         ) : isMaster && active === "Laporan & Audit" ? (
           <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
         ) : isMaster && active === "Kawan Coach" ? (
-          <MasterBusinessReport />
+          <MasterBusinessReport tool={route.coachTool} onOpenTool={coachTool => openChild("Kawan Coach", { coachTool })} />
         ) : isMaster && active === "Lokasi" ? (
           <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId} initialSection={route.masterCartSection} closeDate={route.masterCloseDate}
             onOpenAccountsForCart={openAccountsForCart} onBack={parent ? goBack : undefined} backLabel={parent?.view} />
@@ -256,7 +260,8 @@ export function DashboardShell({
         ) : !isMaster && active === "Penjualan" && locationId ? (
           <SalesView locationId={locationId} />
         ) : !isMaster && active === "Kawan Coach" && locationId ? (
-          <OperatorBusinessReport key={locationId} locationId={locationId}
+          <OperatorBusinessReport key={locationId} locationId={locationId} tool={route.coachTool}
+            onOpenTool={coachTool => openChild("Kawan Coach", { coachTool })} onDailyClose={() => openChild("Tutup Hari")}
             onOpenStock={(stockSection) => openChild("Stok", { stockSection })} onReceive={() => openGuideStock("receive")} />
         ) : !isMaster &&
           locationId &&

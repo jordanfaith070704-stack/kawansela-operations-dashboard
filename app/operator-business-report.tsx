@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { coachTools, coachToolOrder, type CoachTool } from "./coach-tools";
 import { CoachCalculator } from "./coach-calculator";
 import { BusinessSalesExport } from "./business-sales-export";
 import type { StockSection } from "./operator-operations";
@@ -50,16 +51,29 @@ type BusinessReport = {
 };
 
 const money = new Intl.NumberFormat("id-ID", {
-  style: "currency", currency: "IDR", maximumFractionDigits: 0,
+  style: "currency",
+  currency: "IDR",
+  maximumFractionDigits: 0,
 });
 const amount = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 const shortDate = new Intl.DateTimeFormat("id-ID", {
-  day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
 });
-const trendLabel = { up: "Naik", down: "Turun", steady: "Stabil", unknown: "Belum cukup data" };
+const trendLabel = {
+  up: "Naik",
+  down: "Turun",
+  steady: "Stabil",
+  unknown: "Belum cukup data",
+};
 
 function dateRange(start: string, end: string) {
-  return shortDate.formatRange(new Date(start + "T00:00:00Z"), new Date(end + "T00:00:00Z"));
+  return shortDate.formatRange(
+    new Date(start + "T00:00:00Z"),
+    new Date(end + "T00:00:00Z"),
+  );
 }
 
 function stockHeading(action: StockAction) {
@@ -68,97 +82,368 @@ function stockHeading(action: StockAction) {
   return `Tunda batch ${action.name} berikutnya`;
 }
 
-function stockDetail(action: StockAction) {
-  const unit = action.unit === "pcs" ? "buah" : action.unit;
-  const quantity = `${amount.format(action.quantity)} ${unit}`;
-  if (action.kind === "restock") return `Stok dapur tersisa ${quantity}. Pemakaian rata-rata ${amount.format(action.dailyUse)} ${unit} per hari.`;
-  if (action.kind === "produce") return `Tersedia ${quantity} minuman. Rata-rata terjual ${amount.format(action.dailyUse)} gelas per hari.`;
-  return `Penjualan melambat. Pakai dulu ${quantity} yang sudah disiapkan.`;
+function CoachHome({
+  report,
+  error,
+  onRetry,
+  onOpenTool,
+}: {
+  report: BusinessReport | null;
+  error: boolean;
+  onRetry: () => void;
+  onOpenTool: (tool: CoachTool) => void;
+}) {
+  return (
+    <>
+      <section className={styles.hero} aria-label="Ringkasan penjualan">
+        <div className={styles.heroCopy}>
+          <span className={styles.heroLabel}>Penjualan 7 hari terakhir</span>
+          <div className={styles.heroAmount}>
+            {report ? amount.format(report.cups) : "—"} <span>gelas</span>
+          </div>
+          {report ? (
+            <>
+              <strong>{money.format(report.revenue)}</strong>
+              <small>{dateRange(report.start, report.end)}</small>
+            </>
+          ) : (
+            <small role="status">
+              {error ? "Ringkasan belum tersedia." : "Memuat penjualan…"}
+            </small>
+          )}
+        </div>
+        <div className={styles.cupScene} aria-hidden="true">
+          <img src="/menu/americano.webp" width="132" height="132" alt="" />
+        </div>
+      </section>
+      <nav className={styles.toolGrid} aria-label="Fitur Kawan Coach">
+        {coachToolOrder.map((tool) => (
+          <button
+            key={tool}
+            type="button"
+            className={styles.tool}
+            data-tool={tool}
+            aria-label={coachTools[tool].title}
+            onClick={() => onOpenTool(tool)}
+          >
+            <span className={styles.art} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+            <span aria-hidden="true" className={styles.arrow} />
+            <strong>{coachTools[tool].title}</strong>
+            <small>{coachTools[tool].hint}</small>
+          </button>
+        ))}
+      </nav>
+      {error && (
+        <button type="button" className={styles.secondary} onClick={onRetry}>
+          Muat ulang ringkasan
+        </button>
+      )}
+    </>
+  );
 }
 
-function StockAdvice({ report, onOpenStock }: {
+function StockAdvice({
+  report,
+  onOpenStock,
+  onReceive,
+}: {
   report: BusinessReport;
   onOpenStock?: (section: StockSection) => void;
+  onReceive?: () => void;
 }) {
-  const [first, ...others] = report.actions;
-  const title = first ? stockHeading(first) : report.daysWithSales < 3 ? "Kumpulkan riwayat penjualan" : "Pertahankan stok dulu";
-  const message = first ? stockDetail(first) : report.daysWithSales < 3
-    ? "Catat penjualan di Kasir. Transaksi hari ini masuk ringkasan besok."
-    : "Pemakaian yang tercatat belum menunjukkan kebutuhan untuk mengubah stok.";
   return (
-    <section className={styles.advice} aria-label="Saran stok hari ini">
-      <span className={styles.label}>Saran stok hari ini</span>
-      <h2>{title}</h2>
-      <p>{message}</p>
-      {first && onOpenStock && <button type="button" className={styles.primary} onClick={() => onOpenStock(first.kind === "restock" ? "supplies" : "drinks")}>
-        {first.kind === "restock" ? "Lihat stok dapur" : "Lihat stok minuman"} <span aria-hidden="true">→</span>
-      </button>}
-      {others.length > 0 && <details className={styles.otherActions}>
-        <summary>Saran stok lainnya ({others.length})</summary>
-        <ul>{others.map(action => <li key={action.kind + action.name}>
-          <strong>{stockHeading(action)}</strong><p>{stockDetail(action)}</p>
-        </li>)}</ul>
-      </details>}
-    </section>
+    <>
+      <section className={styles.panel}>
+        <h2>Saran stok hari ini</h2>
+        {!report.actions.length && (
+          <p>
+            {report.daysWithSales < 3
+              ? "Catat penjualan selama 3 hari agar Coach bisa membaca kebutuhan dapur."
+              : "Belum ada kebutuhan tambah atau kurangi stok dari pemakaian yang tercatat."}
+          </p>
+        )}
+        {report.actions.map((action) => {
+          const unit = action.unit === "pcs" ? "buah" : action.unit;
+          return (
+            <article
+              className={styles.stockAction}
+              key={action.kind + action.name}
+            >
+              <h3>{stockHeading(action)}</h3>
+              <dl className={styles.stats}>
+                <div>
+                  <dt>Stok sekarang</dt>
+                  <dd>
+                    {amount.format(action.quantity)} {unit}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Rata-rata per hari</dt>
+                  <dd>
+                    {amount.format(action.dailyUse)} {unit}
+                  </dd>
+                </div>
+              </dl>
+              {action.kind === "reduce" && (
+                <p>Pakai dulu minuman yang sudah disiapkan.</p>
+              )}
+            </article>
+          );
+        })}
+        {onReceive && (
+          <button className={styles.primary} type="button" onClick={onReceive}>
+            Terima barang <span aria-hidden="true">→</span>
+          </button>
+        )}
+        {onOpenStock && (
+          <button
+            className={styles.secondary}
+            type="button"
+            onClick={() => onOpenStock("supplies")}
+          >
+            Lihat bahan &amp; kemasan
+          </button>
+        )}
+      </section>
+      <section className={styles.panel}>
+        <h2>Minuman yang sudah dibuat</h2>
+        <ul className={styles.stockList}>
+          {report.menus.map((menu) => (
+            <li key={menu.id}>
+              <span>{menu.name}</span>
+              <strong>{amount.format(menu.readyCups)} gelas</strong>
+            </li>
+          ))}
+        </ul>
+        {!report.menus.length && <p>Belum ada menu aktif di lokasi ini.</p>}
+        {onOpenStock && (
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => onOpenStock("drinks")}
+          >
+            Lihat stok minuman
+          </button>
+        )}
+      </section>
+    </>
   );
 }
 
-function ProfitAdvice({ report }: { report: BusinessReport }) {
+function ProfitAdvice({
+  report,
+  onReceive,
+  onDailyClose,
+  onOpenTool,
+}: {
+  report: BusinessReport;
+  onReceive?: () => void;
+  onDailyClose?: () => void;
+  onOpenTool: (tool: CoachTool) => void;
+}) {
   const [reservesReady, setReservesReady] = useState(false);
-  let advice = "Simpan dulu hasil penjualan untuk modal belanja berikutnya.";
-  if (report.daysWithSales === 0) advice = "Saran penggunaan laba muncul setelah penjualan tercatat.";
-  else if (!report.completeCosts || report.grossProfit === null) advice = "HPP sebagian penjualan belum lengkap. Isi harga beli saat menerima bahan dan kemasan untuk penjualan berikutnya.";
-  else if (report.grossProfit <= 0) advice = "Penjualan belum menghasilkan laba kotor positif. Periksa biaya per gelas dan harga jual.";
-  else if (report.daysWithSales < 3) advice = "Simpan dulu hasil penjualan. Riwayat penjualan masih pendek.";
-  else if (report.closedSalesDays < report.daysWithSales) advice = "Periksa kembali Tutup Hari. Sebagian hari penjualan belum ditutup atau masih ada selisih.";
-  else if (report.canReviewProfit && reservesReady) advice = "Kamu bisa mempertimbangkan mengambil sebagian laba bersih yang tersisa.";
+  let title = "Putar modal dulu";
+  let advice = "Sisihkan uang untuk belanja dapur berikutnya.";
+  let action: { label: string; run: () => void } | undefined;
+  if (report.daysWithSales === 0) {
+    title = "Belum ada penjualan";
+    advice = "Transaksi Kasir masuk ke ringkasan ini setelah hari berganti.";
+  } else if (!report.completeCosts || report.grossProfit === null) {
+    title = "Cek harga beli";
+    advice =
+      "Sebagian HPP penjualan belum lengkap. Isi harga untuk pembelian berikutnya.";
+    if (onReceive)
+      action = { label: "Terima barang dan isi harga", run: onReceive };
+  } else if (report.grossProfit <= 0) {
+    title = "Periksa margin per gelas";
+    advice = "Penjualan periode ini belum menghasilkan laba kotor positif.";
+    action = { label: "Hitung HPP", run: () => onOpenTool("hpp") };
+  } else if (report.daysWithSales < 3)
+    advice =
+      "Riwayat penjualan masih pendek. Simpan hasil penjualan untuk belanja berikutnya.";
+  else if (report.closedSalesDays < report.daysWithSales) {
+    title = "Periksa Tutup Hari";
+    advice = "Ada hari penjualan yang belum ditutup atau masih berselisih.";
+    if (onDailyClose) action = { label: "Buka Tutup Hari", run: onDailyClose };
+  } else if (report.canReviewProfit) {
+    title = reservesReady
+      ? "Boleh pertimbangkan ambil sebagian laba"
+      : "Cek dana sebelum ambil laba";
+    advice = reservesReady
+      ? "Gunakan laba bersih yang tersisa setelah biaya dan cadangan belanja."
+      : "Pastikan uang operasional berikutnya sudah tersedia.";
+  }
   return (
-    <section className={styles.panel}>
-      <h2>Putar lagi atau ambil laba?</h2>
-      <p aria-live="polite">{advice}</p>
-      {report.canReviewProfit && <label className={styles.check}>
-        <input type="checkbox" checked={reservesReady} onChange={event => setReservesReady(event.target.checked)} />
-        <span>Biaya dan tagihan sudah tertutup. Uang belanja berikutnya sudah disisihkan dan masih ada laba bersih.</span>
-      </label>}
-      {report.daysWithSales > 0 && <details className={styles.moneyDetails}>
-        <summary>Lihat rincian minggu ini</summary>
-        <dl className={styles.numbers}>
-          <div><dt>Penjualan setelah refund struk</dt><dd>{money.format(report.revenue)}</dd></div>
-          <div><dt>HPP terjual</dt><dd>{report.completeCosts ? money.format(report.recordedCogs) : "Belum lengkap"}</dd></div>
-          <div><dt>Laba kotor</dt><dd>{report.grossProfit === null ? "Belum tersedia" : money.format(report.grossProfit)}</dd></div>
-          <div><dt>Refund saat Tutup Hari</dt><dd>{money.format(report.refunds)}</dd></div>
-          <div><dt>Biaya batch terbuang</dt><dd>{money.format(report.wasteCost)}</dd></div>
-          <div><dt>Kas keluar tercatat</dt><dd>{money.format(report.cashExpenses)}</dd></div>
+    <>
+      <section className={styles.panel}>
+        <h2>Hasil minggu ini</h2>
+        <dl className={styles.figures}>
+          <div>
+            <dt>Penjualan bersih</dt>
+            <dd>{money.format(report.revenue)}</dd>
+          </div>
+          <div>
+            <dt>Kas keluar tercatat</dt>
+            <dd>{money.format(report.cashExpenses)}</dd>
+          </div>
+          <div>
+            <dt>Laba kotor</dt>
+            <dd>
+              {report.grossProfit === null
+                ? "Belum tersedia"
+                : money.format(report.grossProfit)}
+            </dd>
+          </div>
         </dl>
-        <small>Laba kotor dihitung dari penjualan dikurangi HPP terjual. Periksa pengeluaran usaha dan refund sebelum mengambil laba.</small>
-      </details>}
-    </section>
+        <details className={styles.breakdown}>
+          <summary>Rincian biaya dan refund</summary>
+          <dl className={styles.numbers}>
+            <div>
+              <dt>HPP terjual</dt>
+              <dd>
+                {report.completeCosts
+                  ? money.format(report.recordedCogs)
+                  : "Belum lengkap"}
+              </dd>
+            </div>
+            <div>
+              <dt>Refund saat Tutup Hari</dt>
+              <dd>{money.format(report.refunds)}</dd>
+            </div>
+            <div>
+              <dt>Batch terbuang</dt>
+              <dd>{money.format(report.wasteCost)}</dd>
+            </div>
+          </dl>
+          <small>
+            Penjualan bersih sudah dikurangi refund struk. Laba kotor masih
+            perlu menutup biaya usaha.
+          </small>
+        </details>
+      </section>
+      <section className={styles.decision}>
+        <div className={styles.decisionDot} aria-hidden="true" />
+        <h2 aria-live="polite">{title}</h2>
+        <p>{advice}</p>
+        {report.canReviewProfit && (
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={reservesReady}
+              onChange={(e) => setReservesReady(e.target.checked)}
+            />
+            <span>
+              Biaya dan tagihan tertutup, dana restok sudah disisihkan, dan
+              masih ada laba bersih.
+            </span>
+          </label>
+        )}
+        {action && (
+          <button type="button" className={styles.primary} onClick={action.run}>
+            {action.label} →
+          </button>
+        )}
+      </section>
+    </>
   );
 }
 
-function MenuReport({ report, onReceive }: { report: BusinessReport; onReceive?: () => void }) {
-  const ranked = [...report.menus].sort((a, b) => b.cups - a.cups || a.name.localeCompare(b.name, "id"));
-  const reliable = ranked.find(menu => menu.cups >= 3 && menu.previousCups > 0 && (menu.trend === "up" || menu.trend === "steady") && menu.margin !== null && menu.margin > 0);
+function MenuReport({
+  report,
+  onReceive,
+}: {
+  report: BusinessReport;
+  onReceive?: () => void;
+}) {
+  const sorted = [...report.menus].sort(
+    (a, b) => b.cups - a.cups || a.name.localeCompare(b.name, "id"),
+  );
+  const [chosen, setChosen] = useState("");
+  const menu = sorted.find((m) => m.id === chosen) ?? sorted[0];
+  const recommended = sorted.find(
+    (m) =>
+      m.cups >= 3 &&
+      m.previousCups > 0 &&
+      (m.trend === "up" || m.trend === "steady") &&
+      m.margin !== null &&
+      m.margin > 0,
+  );
+  if (!menu)
+    return (
+      <div className={styles.panel}>Belum ada menu aktif di lokasi ini.</div>
+    );
+  const max = Math.max(menu.cups, menu.previousCups, 1);
   return (
     <section className={styles.panel}>
-      <h2>Menu yang layak diprioritaskan</h2>
-      {reliable ? <p><strong>{reliable.name}</strong> terjual {reliable.cups} gelas. Penjualannya {reliable.trend === "up" ? "naik" : "stabil"} dan harga jualnya menutup HPP.</p>
-        : <p>Tunggu sampai terlihat menu yang rutin terjual dan memberi margin positif.</p>}
-      <details className={styles.menuDetails}>
-        <summary>Tren dan HPP per gelas</summary>
-        <p className={styles.caption}>Dibandingkan dengan {dateRange(report.previousStart, report.previousEnd)}. HPP memperkirakan biaya bahan, cup, dan tutup dengan harga terbaru yang tercatat.</p>
-        {onReceive && <button className={styles.retry} type="button" onClick={onReceive}>Terima barang dan isi harga beli</button>}
-        {!ranked.length && <p>Belum ada menu aktif di lokasi ini.</p>}
-        <ul className={styles.menuList}>{ranked.map(menu => <li key={menu.id}>
-          <div className={styles.menuHead}><h3>{menu.name}</h3><span>{menu.cups} gelas terjual</span></div>
-          <p className={styles.trend}>{trendLabel[menu.trend]} · sebelumnya {menu.previousCups} gelas</p>
-          <dl className={styles.menuCost}>
-            <div><dt>Harga jual</dt><dd>{money.format(menu.price)}</dd></div>
-            <div><dt>Est. HPP</dt><dd>{menu.hpp === null ? "Belum lengkap" : money.format(menu.hpp)}</dd></div>
-            <div><dt>Margin kotor</dt><dd>{menu.margin === null ? "—" : money.format(menu.margin)}</dd></div>
-          </dl>
-        </li>)}</ul>
-      </details>
+      {sorted.length > 1 ? (
+        <label className={styles.choice}>
+          Pilih menu
+          <select value={menu.id} onChange={(e) => setChosen(e.target.value)}>
+            {sorted.map((m) => (
+              <option value={m.id} key={m.id}>
+                {m.name} · {m.cups} gelas
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <h2>{menu.name}</h2>
+      )}
+      <div className={styles.compare} key={menu.id}>
+        {(
+          [
+            ["Periode ini", menu.cups],
+            ["Sebelumnya", menu.previousCups],
+          ] as const
+        ).map(([label, cups]) => (
+          <div className={styles.barRow} key={label}>
+            <div>
+              <span>{label}</span>
+              <strong>{amount.format(cups)} gelas</strong>
+            </div>
+            <div className={styles.track} aria-hidden="true">
+              <i style={{ width: (cups / max) * 100 + "%" }} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className={styles.caption}>
+        <strong>{trendLabel[menu.trend]}.</strong> Periode pembanding{" "}
+        {dateRange(report.previousStart, report.previousEnd)}.
+      </p>
+      {recommended && (
+        <p className={styles.recommend}>
+          <strong>Prioritaskan {recommended.name}.</strong> Terjual{" "}
+          {recommended.cups} gelas, dengan tren{" "}
+          {trendLabel[recommended.trend].toLowerCase()} dan margin positif.
+        </p>
+      )}
+      <dl className={styles.stats}>
+        <div>
+          <dt>Harga jual</dt>
+          <dd>{money.format(menu.price)}</dd>
+        </div>
+        <div>
+          <dt>Est. HPP per gelas</dt>
+          <dd>
+            {menu.hpp === null ? "Belum lengkap" : money.format(menu.hpp)}
+          </dd>
+        </div>
+        <div>
+          <dt>Margin per gelas</dt>
+          <dd>{menu.margin === null ? "—" : money.format(menu.margin)}</dd>
+        </div>
+      </dl>
+      {onReceive && (
+        <button className={styles.secondary} type="button" onClick={onReceive}>
+          Terima barang dan isi harga beli
+        </button>
+      )}
     </section>
   );
 }
@@ -174,8 +459,15 @@ function useBusinessReport(locationId: string, attempt: number) {
     setError(false);
     async function read() {
       try {
-        const response = await createClient().rpc("get_operator_business_report", { p_location_id: locationId }).abortSignal(controller.signal);
-        if (response.error || !response.data || !Array.isArray(response.data.menus) || !Array.isArray(response.data.actions)) {
+        const response = await createClient()
+          .rpc("get_operator_business_report", { p_location_id: locationId })
+          .abortSignal(controller.signal);
+        if (
+          response.error ||
+          !response.data ||
+          !Array.isArray(response.data.menus) ||
+          !Array.isArray(response.data.actions)
+        ) {
           throw new Error("Business report unavailable");
         }
         if (active) setReport(response.data as BusinessReport);
@@ -186,32 +478,116 @@ function useBusinessReport(locationId: string, attempt: number) {
       }
     }
     void read();
-    return () => { active = false; controller.abort(); window.clearTimeout(timeout); };
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
   }, [locationId, attempt]);
 
   return { report, error };
 }
 
-export function OperatorBusinessReport({ locationId, onOpenStock, onReceive, showSalesExport = true }: {
+export function OperatorBusinessReport({
+  locationId,
+  tool,
+  onOpenTool,
+  onOpenStock,
+  onReceive,
+  onDailyClose,
+  sheetUrl,
+}: {
   locationId: string;
+  tool?: CoachTool;
+  onOpenTool: (tool: CoachTool) => void;
   onOpenStock?: (section: StockSection) => void;
   onReceive?: () => void;
-  showSalesExport?: boolean;
+  onDailyClose?: () => void;
+  sheetUrl?: string;
 }) {
   const [attempt, setAttempt] = useState(0);
+  const [calculatorVisited, setCalculatorVisited] = useState(tool === "hpp");
   const { report, error } = useBusinessReport(locationId, attempt);
+  useEffect(() => {
+    if (tool === "hpp") setCalculatorVisited(true);
+  }, [tool]);
+  const retry = () => setAttempt((n) => n + 1);
   return (
     <div className={styles.wrap}>
-      <CoachCalculator key={locationId} locationId={locationId} />
-      {error ? <div className={styles.panel} role="alert"><p>Saran usaha belum bisa dimuat.</p>
-        <button type="button" className={styles.retry} onClick={() => setAttempt(value => value + 1)}>Coba lagi</button>
-      </div> : !report ? <p className={styles.period} role="status">Memuat saran usaha…</p> : <>
-        <p className={styles.period}>Penjualan 7 hari terakhir · {dateRange(report.start, report.end)}</p>
-        <StockAdvice report={report} onOpenStock={onOpenStock} />
-        <ProfitAdvice report={report} />
-        <MenuReport report={report} onReceive={onReceive} />
-        {showSalesExport && <BusinessSalesExport locationId={locationId} end={report.end} />}
-      </>}
+      {!tool && (
+        <CoachHome
+          report={report}
+          error={error}
+          onRetry={retry}
+          onOpenTool={onOpenTool}
+        />
+      )}
+      {(calculatorVisited || tool === "hpp") && (
+        <div hidden={tool !== "hpp"}>
+          <CoachCalculator locationId={locationId} />
+        </div>
+      )}
+      {tool && tool !== "hpp" && (
+        <div className={styles.screen} key={tool}>
+          {error ? (
+            <div className={styles.panel} role="alert">
+              Data belum bisa dimuat.{" "}
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={retry}
+              >
+                Coba lagi
+              </button>
+            </div>
+          ) : !report ? (
+            <p role="status">Memuat data lokasi…</p>
+          ) : (
+            <>
+              <p className={styles.period}>
+                {tool === "stock" ? "Dasar saran" : "Periode"} ·{" "}
+                {dateRange(report.start, report.end)}
+              </p>
+              {tool === "stock" && (
+                <StockAdvice
+                  report={report}
+                  onOpenStock={onOpenStock}
+                  onReceive={onReceive}
+                />
+              )}
+              {tool === "cash" && (
+                <ProfitAdvice
+                  report={report}
+                  onReceive={onReceive}
+                  onDailyClose={onDailyClose}
+                  onOpenTool={onOpenTool}
+                />
+              )}
+              {tool === "menus" && (
+                <>
+                  <MenuReport report={report} onReceive={onReceive} />
+                  {!sheetUrl && (
+                    <BusinessSalesExport
+                      locationId={locationId}
+                      end={report.end}
+                    />
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {tool === "menus" && sheetUrl && (
+            <a
+              className={styles.sheetLink}
+              href={sheetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Buka spreadsheet penjualan <span aria-hidden="true">↗</span>
+            </a>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -7,39 +7,6 @@
   min-width: 0;
   color: var(--ink, #172016);
 }
-.card > summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  justify-content: space-between;
-  min-height: 62px;
-  cursor: pointer;
-  list-style: none;
-}
-.card > summary::-webkit-details-marker {
-  display: none;
-}
-.card > summary::after {
-  content: "+";
-  font-size: 22px;
-}
-.card[open] > summary::after {
-  content: "−";
-}
-.card > summary strong,
-.card > summary small {
-  display: block;
-}
-.card > summary strong {
-  font-size: 18px;
-  color: var(--green, #234d35);
-}
-.card > summary small {
-  font-size: 14px;
-  color: var(--muted, #5e5c53);
-  margin: 3px 0;
-  font-weight: normal;
-}
 .editor {
   display: grid;
   gap: 14px;
@@ -124,7 +91,7 @@
   padding-left: 6px;
 }
 .lineFields,
-.target[open] {
+.target {
   display: grid;
   gap: 12px;
 }
@@ -181,10 +148,6 @@
 .target {
   border-top: 1px solid var(--line, #dedbd1);
 }
-.target summary {
-  cursor: pointer;
-  color: var(--green, #234d35);
-}
 .target a {
   color: inherit;
 }
@@ -199,5 +162,105 @@
 @media (max-width: 365px) {
   .pair {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #ede5d6;
+  border-radius: 13px;
+}
+.mode button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #294630;
+  font-weight: 700;
+}
+.mode button[aria-pressed="true"] {
+  color: #fffaf2;
+  background: #244d36;
+}
+.costShare > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: #494f43;
+}
+.costTrack {
+  margin-top: 5px;
+  overflow: hidden;
+  height: 12px;
+  border-radius: 7px;
+  background: #dbe5d4;
+}
+.costTrack i {
+  height: 100%;
+  display: block;
+  background: #eb752f;
+  border-radius: inherit;
+}
+.daysField {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+}
+.stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  border: 1px solid #adab9f;
+  border-radius: 8px;
+  overflow: hidden;
+  background: white;
+}
+.stepper button {
+  border: 0;
+  background: #efe9dd;
+  color: #1e402d;
+  font-size: 20px;
+  min-height: 44px;
+}
+.stepper input {
+  border: 0;
+  text-align: center;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+}
+.stepper :focus-visible {
+  outline-offset: -3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .costTrack i {
+    transition: width 0.22s ease-out;
+  }
+  .goalResult strong,
+  .lineFields {
+    animation: reveal 0.18s ease-out;
+  }
+  .mode button,
+  .save {
+    transition:
+      background 0.15s,
+      transform 0.15s;
+  }
+  .save:active,
+  .stepper button:active {
+    transform: scale(0.96);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0.3;
+    translate: 0 3px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
   }
 }

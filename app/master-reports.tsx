@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { SalesView } from "./sales-view";
+import type { CoachTool } from "./coach-tools";
 import { OperatorBusinessReport } from "./operator-business-report";
 import styles from "./master-reports.module.css";
 
@@ -148,7 +149,9 @@ function labelEntity(entity: string) {
 
 type BusinessLocation = { id: string; code: string; name: string };
 
-export function MasterBusinessReport() {
+const sheetUrl = "https://docs.google.com/spreadsheets/d/1RVWjgQBtap4ZEYDLmMK4uTUmoHHSLoJwASODdH8Ux7Q/edit#gid=1011395627";
+
+export function MasterBusinessReport({ tool, onOpenTool }: { tool?: CoachTool; onOpenTool: (tool: CoachTool) => void }) {
   const [locations, setLocations] = useState<BusinessLocation[]>([]);
   const [selected, setSelected] = useState("");
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -165,7 +168,7 @@ export function MasterBusinessReport() {
         if (error) throw error;
         const active: BusinessLocation[] = data ?? [];
         setLocations(active);
-        setSelected(active.length === 1 ? active[0].id : "");
+        setSelected((active.find(location => location.code !== "DEMO-001") ?? active[0])?.id ?? "");
         setState("ready");
       } catch {
         if (!controller.signal.aborted) setState("error");
@@ -177,23 +180,22 @@ export function MasterBusinessReport() {
 
   return (
     <section className={styles.wrap}>
-      <a className={styles.sheetLink}
-        href="https://docs.google.com/spreadsheets/d/1RVWjgQBtap4ZEYDLmMK4uTUmoHHSLoJwASODdH8Ux7Q/edit#gid=1011395627"
+      {!selected && state !== "loading" && <a className={styles.sheetLink}
+        href={sheetUrl}
         target="_blank" rel="noopener noreferrer">
         <span><strong>Spreadsheet penjualan</strong><small>Analisis penjualan per lokasi dan menu di Google Sheets.</small></span>
         <span aria-hidden="true">↗</span>
-      </a>
+      </a>}
       <div className={styles.locationFilter}>
         {state === "loading" && <p role="status">Memuat lokasi…</p>}
         {state === "error" && <p role="alert">Lokasi belum bisa dimuat. <button type="button" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></p>}
         {state === "ready" && (locations.length ? <label>Lihat usaha per lokasi
           <select value={selected} onChange={event => setSelected(event.target.value)}>
-            <option value="">Pilih lokasi</option>
             {locations.map(location => <option key={location.id} value={location.id}>{location.name} · {location.code}</option>)}
           </select>
         </label> : <p>Belum ada lokasi aktif.</p>)}
       </div>
-      {selected && <OperatorBusinessReport key={selected} locationId={selected} showSalesExport={false} />}
+      {selected && <OperatorBusinessReport key={selected} locationId={selected} tool={tool} onOpenTool={onOpenTool} sheetUrl={sheetUrl} />}
     </section>
   );
 }
