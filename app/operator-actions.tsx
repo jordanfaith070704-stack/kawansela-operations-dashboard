@@ -52,6 +52,7 @@ export type OperatorAction =
       locationId: string;
       itemId: string;
       quantity: number;
+      purchaseTotal?: number;
       reference: string;
       note: string;
     }
@@ -549,6 +550,7 @@ export function OperatorActions({
           p_request_id: action.requestId,
           p_kind: action.kind,
           p_expected_actor_id: stockActor,
+          ...(action.kind === "receive" && action.purchaseTotal !== undefined ? { p_purchase_total: action.purchaseTotal } : {}),
           p_subject_id: action.kind === "batch_waste" ? action.batchId : action.itemId,
           p_quantity: action.kind === "batch_waste" ? action.mlWasted : action.quantity,
           p_reference: action.kind === "receive" ? action.reference || null : null,
@@ -711,8 +713,15 @@ export function OperatorActions({
       setFeedback({ tone: "error", message: converted.error });
       return;
     }
+    const purchaseValue = String(form.get("purchaseTotal") ?? "").trim();
+    const purchaseTotal = purchaseValue ? Number(purchaseValue) : undefined;
+    if (purchaseTotal !== undefined && (!Number.isSafeInteger(purchaseTotal) || purchaseTotal <= 0 || purchaseTotal > 999999999999)) {
+      setFeedback({ tone: "error", message: "Isi total harga item ini dalam rupiah bulat, lebih dari nol." });
+      return;
+    }
     void commit({
       kind: "receive",
+      purchaseTotal,
       requestId: crypto.randomUUID(),
       locationId,
       itemId,
@@ -1051,7 +1060,11 @@ export function OperatorActions({
                     </div>
                   )}
                   <details>
-                    <summary>Nota dan catatan (opsional)</summary>
+                    <summary>Harga beli dan nota (opsional)</summary>
+                    <label>Total harga untuk item ini (Rp)
+                      <input key={selectedReceiveId} name="purchaseTotal" type="number" inputMode="numeric" min="1" max="999999999999" step="1" placeholder="Mis. 40000" disabled={!selectedReceiveItem} aria-describedby={`${dialogId}-purchase-help`} />
+                    </label>
+                    <p id={`${dialogId}-purchase-help`} className={styles.help}>Isi total untuk seluruh jumlah item yang diterima. Harga ini dipakai untuk menghitung HPP.</p>
                     <label>Nomor nota / surat jalan<input name="reference" maxLength={180} placeholder="Contoh INV-1024" /></label>
                     <label>Catatan<textarea name="note" rows={2} maxLength={1000} /></label>
                   </details>

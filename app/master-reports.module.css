@@ -2,6 +2,24 @@
   display: grid;
   gap: 18px;
 }
+.sheetLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border: 1px solid #deded9;
+  border-left: 4px solid #ff7124;
+  background: #fff;
+  color: #213e2d;
+  text-decoration: none;
+}
+.sheetLink { width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.locationFilter label { display: grid; gap: 8px; font-weight: 700; }
+.locationFilter select { width: 100%; max-width: 32rem; min-height: 44px; padding: 8px; font: inherit; }
+.sheetLink strong, .sheetLink small { display: block; }
+.sheetLink small { margin-top: 4px; color: #555; }
+.sheetLink:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .auditDetails { border:1px solid #deded9; background:#fff; }
 .auditDetails > summary { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 20px; cursor:pointer; list-style:none; }
 .auditDetails > summary::-webkit-details-marker { display:none; }

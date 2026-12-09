@@ -12,9 +12,10 @@ import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator
 import { OperatorRegisterScreen } from "./operator-register-screen";
 import { MasterOverview } from "./master-overview";
 import { SalesView } from "./sales-view";
+import { OperatorBusinessReport } from "./operator-business-report";
 import { OperatorOperations, type StockSection } from "./operator-operations";
 import { MasterCatalog } from "./master-catalog";
-import { MasterReports } from "./master-reports";
+import { MasterBusinessReport, MasterReports } from "./master-reports";
 import { AccountSettings } from "./account-settings";
 import styles from "./shell-v10.module.css";
 
@@ -44,6 +45,7 @@ function backDestination(route: DashboardRoute) {
   if (route.view === "Stok") return route.stockSection === "supplies" ? "Bahan & kemasan" : "Stok minuman";
   if (route.view === "Hari Ini") return "Beranda";
   if (route.view === "Resep") return "daftar resep";
+  if (route.view === "Laporan & Audit") return "Laporan";
   if (route.view === "Penjualan") return "Laporan penjualan";
   return route.view;
 }
@@ -91,6 +93,7 @@ export function DashboardShell({
   const previousRoute = useRef(route);
   const pageTitle = active === "Penjualan" ? "Laporan penjualan"
     : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
+  const masterTab = active === "Edukasi usaha" ? "Laporan & Audit" : active;
   const backLabel = parent && !(active === "Harga jual" && editingPrice) ? backDestination(parent) : null;
 
   const navigate = useCallback((view: string) => {
@@ -168,8 +171,8 @@ export function DashboardShell({
             <button
               key={item}
               type="button"
-              aria-pressed={item === active}
-              className={`${styles.navButton} ${item === active ? styles.navButtonActive : ""}`}
+              aria-pressed={item === masterTab}
+              className={`${styles.navButton} ${item === masterTab ? styles.navButtonActive : ""}`}
               onClick={() => navigate(item)}
             >
               {item}
@@ -185,14 +188,14 @@ export function DashboardShell({
       </header>
       {isMaster ? (
         <div className={styles.context} aria-label="Konteks halaman">
-          <span className="active">{masterSections[active as keyof typeof masterSections]}</span>
+          <span className="active">{masterSections[masterTab as keyof typeof masterSections]}</span>
           <span>{locationMeta}</span>
         </div>
       ) : null}
       <main className={styles.main}>
         <div className={styles.pageBar}>
           <div>
-            {!isMaster && backLabel ? (
+            {(!isMaster || active === "Edukasi usaha") && backLabel ? (
               <button className={styles.operatorBack} type="button" onClick={goBack}>
                 <span aria-hidden="true">←</span>
                 Kembali ke {backLabel}
@@ -224,7 +227,9 @@ export function DashboardShell({
         ) : isMaster && active === "Katalog" ? (
           <MasterCatalog key={route.masterCatalog ?? "recipes"} initialTab={route.masterCatalog ?? "recipes"} onBack={parent ? goBack : undefined} />
         ) : isMaster && active === "Laporan & Audit" ? (
-          <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
+          <MasterReports onOpenBusiness={() => openChild("Edukasi usaha")} onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
+        ) : isMaster && active === "Edukasi usaha" ? (
+          <MasterBusinessReport />
         ) : isMaster && active === "Lokasi" ? (
           <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId} initialSection={route.masterCartSection} closeDate={route.masterCloseDate}
             onOpenAccountsForCart={openAccountsForCart} onBack={parent ? goBack : undefined} backLabel={parent?.view} />
@@ -249,7 +254,10 @@ export function DashboardShell({
         ) : !isMaster && active === "Hari Ini" && locationId ? (
           <OperatorHome locationId={locationId} onNavigate={openChild} />
         ) : !isMaster && active === "Penjualan" && locationId ? (
-          <SalesView locationId={locationId} />
+          <SalesView locationId={locationId} onOpenBusiness={() => openChild("Edukasi usaha")} />
+        ) : !isMaster && active === "Edukasi usaha" && locationId ? (
+          <OperatorBusinessReport key={locationId} locationId={locationId}
+            onOpenStock={(stockSection) => openChild("Stok", { stockSection })} onReceive={() => openGuideStock("receive")} />
         ) : !isMaster &&
           locationId &&
           ["Produksi", "Stok", "Resep", "Tutup Hari"].includes(active) ? (
@@ -271,7 +279,7 @@ export function DashboardShell({
       {isMaster && (
         <nav className={styles.mobileNav} aria-label="Navigasi Master">
           {masterNav.map((item) => (
-            <button key={item} type="button" aria-current={item === active ? "page" : undefined} onClick={() => navigate(item)}>
+            <button key={item} type="button" aria-current={item === masterTab ? "page" : undefined} onClick={() => navigate(item)}>
               {masterMobileLabels[item]}
             </button>
           ))}
