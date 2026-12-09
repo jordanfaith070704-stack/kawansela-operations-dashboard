@@ -45,7 +45,7 @@ type DashboardSubview = {
 type DashboardRoute = DashboardSubview & { view: string; parent?: DashboardRoute };
 
 function backDestination(route: DashboardRoute) {
-  if (route.view === "Kawan Coach" && route.coachTool) return coachTools[route.coachTool].title;
+  if (route.view === "Coach" && route.coachTool) return coachTools[route.coachTool].title;
   if (route.view === "Stok") return route.stockSection === "supplies" ? "Bahan & kemasan" : "Stok minuman";
   if (route.view === "Hari Ini") return "Beranda";
   if (route.view === "Resep") return "daftar resep";
@@ -67,13 +67,13 @@ const masterSections = {
   Lokasi: "PENGATURAN LOKASI",
   Katalog: "RESEP, BAHAN & KEMASAN",
   "Laporan & Audit": "LAPORAN & AUDIT",
-  "Kawan Coach": "KAWAN COACH",
+  Coach: "COACH",
   "Pengaturan Akun": "PENGATURAN AKUN",
 };
 const masterNav = Object.keys(masterSections) as Array<keyof typeof masterSections>;
 const masterMobileLabels = {
   Ringkasan: "Ringkasan", Lokasi: "Gerobak", Katalog: "Katalog",
-  "Laporan & Audit": "Laporan", "Kawan Coach": "Kawan Coach", "Pengaturan Akun": "Akun",
+  "Laporan & Audit": "Laporan", Coach: "Coach", "Pengaturan Akun": "Akun",
 };
 
 export function DashboardShell({
@@ -96,7 +96,7 @@ export function DashboardShell({
   const [editingPrice, setEditingPrice] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousRoute = useRef(route);
-  const pageTitle = active === "Kawan Coach" && route.coachTool ? coachTools[route.coachTool].title
+  const pageTitle = active === "Coach" && route.coachTool ? coachTools[route.coachTool].title
     : active === "Penjualan" ? "Laporan penjualan"
     : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
   const help = !isMaster && locationId ? guideForPage(active, route.coachTool, stockSection === "supplies") : null;
@@ -201,7 +201,7 @@ export function DashboardShell({
       <main className={styles.main}>
         <div className={styles.pageBar}>
           <div>
-            {(!isMaster || active === "Kawan Coach") && backLabel ? (
+            {(!isMaster || active === "Coach") && backLabel ? (
               <button className={styles.operatorBack} type="button" onClick={goBack}>
                 <span aria-hidden="true">←</span>
                 Kembali ke {backLabel}
@@ -235,8 +235,8 @@ export function DashboardShell({
           <MasterCatalog key={route.masterCatalog ?? "recipes"} initialTab={route.masterCatalog ?? "recipes"} onBack={parent ? goBack : undefined} />
         ) : isMaster && active === "Laporan & Audit" ? (
           <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
-        ) : isMaster && active === "Kawan Coach" ? (
-          <MasterBusinessReport tool={route.coachTool} onOpenTool={coachTool => openChild("Kawan Coach", { coachTool })} />
+        ) : isMaster && active === "Coach" ? (
+          <MasterBusinessReport tool={route.coachTool} onOpenTool={coachTool => openChild("Coach", { coachTool })} />
         ) : isMaster && active === "Lokasi" ? (
           <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId} initialSection={route.masterCartSection} closeDate={route.masterCloseDate}
             onOpenAccountsForCart={openAccountsForCart} onBack={parent ? goBack : undefined} backLabel={parent?.view} />
@@ -262,9 +262,9 @@ export function DashboardShell({
           <OperatorHome locationId={locationId} onNavigate={openChild} />
         ) : !isMaster && active === "Penjualan" && locationId ? (
           <SalesView locationId={locationId} />
-        ) : !isMaster && active === "Kawan Coach" && locationId ? (
+        ) : !isMaster && active === "Coach" && locationId ? (
           <OperatorBusinessReport key={locationId} locationId={locationId} tool={route.coachTool}
-            onOpenTool={coachTool => openChild("Kawan Coach", { coachTool })} onDailyClose={() => openChild("Tutup Hari")}
+            onOpenTool={coachTool => openChild("Coach", { coachTool })} onDailyClose={() => openChild("Tutup Hari")}
             onOpenStock={(stockSection) => openChild("Stok", { stockSection })} onReceive={() => openGuideStock("receive")} />
         ) : !isMaster &&
           locationId &&

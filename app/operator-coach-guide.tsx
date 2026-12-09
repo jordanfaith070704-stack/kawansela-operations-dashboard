@@ -100,7 +100,7 @@ const todaySteps = [
   "Cek waktu pembaruan atau ketuk Perbarui data. Buka Lihat analisis hari ini untuk membaca laju penjualan dan saran stok.",
 ];
 const todayTranscript = [
-  "Di Kawan Coach, pilih Hari ini.",
+  "Di Coach, pilih Hari ini.",
   "Lihat gelas terjual, omzet, menu terlaris, dan sisa gelas siap dijual.",
   "Ketuk Lihat analisis hari ini untuk membandingkan penjualan dengan rata-rata pada jam yang sama.",
 ];
@@ -127,7 +127,7 @@ export function OperatorCoachGuide({ initialTool, onClose }: { initialTool?: str
 
   const topic = tool ? topics[tool] : null;
   return (
-    <GuideDialog title={tool ? `Panduan ${coachTools[tool].title}` : "Panduan Kawan Coach"}
+    <GuideDialog title={tool ? `Panduan ${coachTools[tool].title}` : "Panduan Coach"}
       closeLabel={tool ? "Tutup" : "Kembali"} onClose={onClose}>
       <div ref={content}>
         {tool && topic ? (
@@ -135,7 +135,7 @@ export function OperatorCoachGuide({ initialTool, onClose }: { initialTool?: str
             <button className={styles.topicBack} type="button" onClick={() => {
               returning.current = tool;
               setTool(null);
-            }}><span aria-hidden="true">←</span> Kembali ke Kawan Coach</button>
+            }}><span aria-hidden="true">←</span> Kembali ke Coach</button>
             <GuideVideo key={tool} name={coachTools[tool].title} file={topic.file} transcript={topic.transcript} />
             {topic.lessons.map((lesson, index) => topic.lessons.length > 1 ? (
               <details key={lesson.title} className={styles.topicLesson} open={index === 0}>

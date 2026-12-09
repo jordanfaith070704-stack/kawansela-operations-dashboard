@@ -105,7 +105,7 @@ const guides = {
     },
   },
   coach: {
-    name: "Kawan Coach", hint: "Hitung HPP, target, laba dan kebutuhan stok",
+    name: "Coach", hint: "Hitung HPP, target, laba dan kebutuhan stok",
     transcript: [],
     lessons: {},
   },
@@ -169,7 +169,7 @@ export function guideForPage(view: string, tool?: CoachTool, supplies?: boolean)
     case "Stok": return { feature: "stok", lesson: supplies ? "receive" : "read" };
     case "Produksi": return { feature: "stok", lesson: "produce" };
     case "Penjualan": return { feature: "laporan" };
-    case "Kawan Coach": return { feature: "coach", lesson: tool };
+    case "Coach": return { feature: "coach", lesson: tool };
     case "Pengaturan": return { feature: "pengaturan" };
     case "Harga jual": return { feature: "pengaturan", lesson: "price" };
     case "Hari Ini": return { feature: "pengaturan", lesson: "opening" };

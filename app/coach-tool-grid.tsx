@@ -5,7 +5,7 @@ import styles from "./operator-business-report.module.css";
 
 export function CoachToolGrid({ onOpenTool }: { onOpenTool: (tool: CoachTool) => void }) {
   return (
-    <nav className={styles.toolGrid} aria-label="Fitur Kawan Coach">
+    <nav className={styles.toolGrid} aria-label="Fitur Coach">
       {coachToolOrder.map((tool) => (
         <button
           key={tool}
