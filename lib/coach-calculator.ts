@@ -12,7 +12,8 @@ export type Ingredient = {
 export type MonthlyExpense = { id: string; name: string; amount: string };
 export type Plan = {
   recipeId?: string;
-  targetBasis?: "actual" | "mix";
+  targetBasis?: "actual" | "mix" | "manual";
+  targetMargin?: string;
   mixCounts?: Record<string, string>;
   name: string;
   price: string;
@@ -55,6 +56,12 @@ const decimalInput = /^\d{1,12}(?:\.\d{1,9})?$/;
 export function inputNumber(value: string) {
   if (!decimalInput.test(value)) return null;
   return Number(value);
+}
+
+export function targetMarginValue(value: string | undefined): number | null {
+  if (typeof value !== "string" || !/^\d{1,12}$/.test(value)) return null;
+  const margin = Number(value);
+  return margin > 0 ? margin : null;
 }
 
 const rupiahScale = 1_000_000_000n;
@@ -118,12 +125,14 @@ export function lineCost(line: Ingredient) {
     return null;
   return (price * used) / (pack * unitScale(line.unit));
 }
-export function calculatePlan(plan: Plan) {
+export function recipeCost(plan: Pick<Plan, "lines">) {
   const costs = plan.lines.map(lineCost);
-  const hpp =
-    costs.length && costs.every((c) => c !== null)
+  return costs.length && costs.every((c) => c !== null)
       ? costs.reduce((total, cost) => total + cost, 0)
       : null;
+}
+export function calculatePlan(plan: Plan) {
+  const hpp = recipeCost(plan);
   const price = inputNumber(plan.price);
   const margin = price !== null && hpp !== null ? price - hpp : null;
   const goal = inputNumber(plan.goal),
@@ -169,7 +178,7 @@ export function newPlan(data: CoachData, menu?: Menu): Plan {
   const lines: Ingredient[] = [];
   for (const entry of menu?.lines ?? []) {
     const item = data.items.find((i) => i.id === entry.itemId);
-    if (item) lines.push(ingredient(item, entry.used));
+    lines.push(ingredient(item, entry.used));
   }
   for (const [sku, name] of [
     ["CUP-12OZ", "Cup"],
@@ -182,15 +191,27 @@ export function newPlan(data: CoachData, menu?: Menu): Plan {
         : { name, unit: "pcs", pack: "1", used: "1", price: "" },
     );
   }
-  if (!menu) lines.unshift(ingredient());
+  if (!menu?.lines.length) lines.unshift(ingredient());
   return {
     ...(menu && { recipeId: menu.id }),
     name: menu?.name ?? "",
     price: menu ? String(menu.price) : "",
     lines,
     days: "26",
-    goal: /singkawang/i.test(data.city) ? String(SINGKAWANG_UMK_2026) : "",
+    goal: "3000000",
     expenses: "0",
     expenseItems: [],
   };
+}
+
+export function targetPlanInputs(plan: Plan) {
+  const { goal, days, expenses, expenseItems, targetBasis, targetMargin, mixCounts } = plan;
+  return { goal, days, expenses, expenseItems, targetBasis, targetMargin, mixCounts };
+}
+
+export function hydrateTargetPlan(data: CoachData, plan: Plan): Plan {
+  if (plan.lines.length) return plan;
+  const menu = data.menus.find((item) => item.id === plan.recipeId);
+  const draft = newPlan(data, menu);
+  return { ...plan, lines: draft.lines, price: menu ? String(menu.price) : plan.price };
 }

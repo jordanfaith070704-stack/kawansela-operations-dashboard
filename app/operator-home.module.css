@@ -437,3 +437,6 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+.expiredNotice { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px 12px; padding:10px 14px; border:1px solid #d9b390; border-left:4px solid #cc5a23; border-radius:12px; background:#fff0df; color:#593418; }
+.expiredNotice .taskButton { min-height:44px; padding:6px 10px; border-color:#be825d; background:#fff9f0; color:#613414; }

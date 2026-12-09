@@ -6,7 +6,7 @@ const src = readFileSync(
   new URL("../../lib/coach-calculator.ts", import.meta.url),
   "utf8",
 );
-const { lineCost, calculatePlan, newPlan, monthlyExpenseTotal, expenseRows } =
+const { lineCost, calculatePlan, newPlan, monthlyExpenseTotal, expenseRows, targetMarginValue, hydrateTargetPlan, targetPlanInputs } =
   await import(
     "data:text/javascript;base64," +
       Buffer.from(stripTypeScriptTypes(src)).toString("base64")
@@ -70,7 +70,7 @@ test("target covers monthly costs then rounds up to whole glasses and trading da
   );
 });
 
-test("uses location recipe and packaging, preserving missing purchase costs and editable local goal", () => {
+test("starts every location at the same editable goal while preserving local recipe and packaging costs", () => {
   const data = {
     city: "Singkawang",
     items: [
@@ -86,13 +86,55 @@ test("uses location recipe and packaging, preserving missing purchase costs and 
   };
   const plan = newPlan(data, menu);
   assert.equal(calculatePlan(plan).hpp, 2730);
-  assert.equal(plan.goal, "3247387");
-  assert.equal(newPlan({ ...data, city: "Surabaya" }, menu).goal, "");
+  assert.equal(plan.goal, "3000000");
+  assert.equal(newPlan({ ...data, city: "Surabaya" }, menu).goal, "3000000");
+  assert.equal(plan.targetMargin, undefined);
   assert.equal(
     calculatePlan(newPlan({ ...data, items: data.items.slice(0, -1) }, menu))
       .hpp,
     null,
   );
+});
+
+test("unresolved or absent recipe ingredients cannot produce a packaging-only HPP", () => {
+  const data = { city: "", menus: [], items: [
+    { id: "c", name: "Cup", sku: "CUP-12OZ", unit: "pcs", cost: 500 },
+    { id: "l", name: "Lid", sku: "LID-12OZ", unit: "pcs", cost: 200 },
+  ] };
+  for (const lines of [[], [{ itemId: "missing", used: 15 }]]) {
+    const plan = newPlan(data, { name: "Uji", id: "r", price: 8000, lines });
+    assert.ok(plan.lines.some(line => !line.name && line.price === ""));
+    assert.equal(calculatePlan(plan).hpp, null);
+  }
+});
+
+test("target-only drafts reopen with catalogue inputs and complete saved recipes remain intact", () => {
+  const menu = { id: "r", name: "Uji", price: 9000, lines: [{ itemId: "missing", used: 20 }] };
+  const data = { menus: [menu], items: [], saved: [], city: "" };
+  const draft = {
+    recipeId: "r", name: "Uji", price: "8000", lines: [],
+    targetBasis: "manual", targetMargin: "5000", goal: "4100000", expenses: "0", days: "25",
+  };
+  const loaded = hydrateTargetPlan(data, draft);
+  assert.equal(loaded.price, "9000");
+  assert.equal(loaded.lines.length, 3);
+  assert.equal(calculatePlan(loaded).hpp, null);
+  assert.equal(loaded.goal, "4100000");
+  assert.deepEqual(JSON.parse(JSON.stringify(targetPlanInputs(loaded))), {
+    goal: "4100000", days: "25", expenses: "0", targetBasis: "manual", targetMargin: "5000",
+  });
+  const old = { ...draft, price: "4200", lines: [cup], goal: "3247387" };
+  assert.equal(hydrateTargetPlan(data, old), old);
+  assert.equal(draft.lines.length, 0);
+});
+
+test("only positive whole-rupiah estimates are valid manual margins", () => {
+  for (const value of [undefined, "", "0", "-4", "2.5", "2e2", "1000000000000", 7000]) {
+    assert.equal(targetMarginValue(value), null);
+  }
+  assert.equal(targetMarginValue("1"), 1);
+  assert.equal(targetMarginValue("4500"), 4500);
+  assert.equal(targetMarginValue("999999999999"), 999999999999);
 });
 
 test("monthly expense items total exactly through edits, removals and the final allowed fractional rupiah", () => {

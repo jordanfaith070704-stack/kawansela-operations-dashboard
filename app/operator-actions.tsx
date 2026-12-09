@@ -163,7 +163,7 @@ type Props = {
   onAction?: (action: OperatorAction) => Promise<OperatorActionResult>;
   onCommitted?: () => void | Promise<void>;
   visibleKinds?: ActionKind[];
-  requestedAction?: "receive" | "production";
+  requestedAction?: "receive" | "production" | "discard_expired";
   onActionOpened?: () => void;
 };
 
@@ -397,6 +397,7 @@ export function OperatorActions({
   const [wasteAmount, setWasteAmount] = useState("");
   const [selectedWasteId, setSelectedWasteId] = useState("");
   const [selectedWasteBatchId, setSelectedWasteBatchId] = useState("");
+  const [expiryOnly, setExpiryOnly] = useState(false);
   const [discardSnapshot, setDiscardSnapshot] = useState<PreparedBatch[]>([]);
   const [selectedDiscardIds, setSelectedDiscardIds] = useState<string[]>([]);
   const [discardReason, setDiscardReason] = useState<DiscardReason | "">("");
@@ -459,7 +460,7 @@ export function OperatorActions({
     }
   }
 
-  function openAction(kind: ActionKind) {
+  function openAction(kind: ActionKind, expiredOnly = false) {
     if (pendingRef.current) return;
     setFeedback(null);
     if (stockPrefix && (kind === "receive" || kind === "waste")) {
@@ -482,9 +483,13 @@ export function OperatorActions({
     setWasteAmount("");
     setSelectedWasteId("");
     setSelectedWasteBatchId("");
-    setDiscardSnapshot(kind === "discard" ? preparedBatches : []);
-    setSelectedDiscardIds([]);
-    setDiscardReason("");
+    const discardRows = kind === "discard"
+      ? (expiredOnly ? preparedBatches.filter((batch) => batch.expired && batch.remainingMl > 0) : preparedBatches)
+      : [];
+    setExpiryOnly(expiredOnly);
+    setDiscardSnapshot(discardRows);
+    setSelectedDiscardIds(expiredOnly ? discardRows.map((batch) => batch.id) : []);
+    setDiscardReason(expiredOnly && discardRows.length ? "expired" : "");
     const defaultDrink = kind === "adjust_batch" && drinkStock.length === 1 ? drinkStock[0] : null;
     chooseAdjustment(defaultDrink
       ? { id: defaultDrink.recipe_id, name: defaultDrink.name, unit: "batch", systemQuantity: defaultDrink.batch_count }
@@ -505,7 +510,12 @@ export function OperatorActions({
     if (!pendingRef.current) setActive(null);
   }
 
-  const openRequestedAction = useEffectEvent((kind: "receive" | "production") => {
+  const openRequestedAction = useEffectEvent((kind: "receive" | "production" | "discard_expired") => {
+    if (kind === "discard_expired") {
+      openAction("discard", true);
+      onActionOpened?.();
+      return;
+    }
     const trigger = dialogRef.current?.parentElement?.querySelector<HTMLButtonElement>(`button[data-kind="${kind}"]`);
     trigger?.focus({ preventScroll: true });
     openAction(kind);
@@ -608,6 +618,9 @@ export function OperatorActions({
           p_reason: action.reason,
         });
         if (error) throw error;
+        if (!Number.isInteger(data) || data < 0 || data > action.batchIds.length) {
+          throw new Error("Konfirmasi pembuangan belum diterima. Periksa kembali stok sebelum mencoba lagi.");
+        }
         const discarded = Number(data);
         serverMessage = discarded > 0
           ? `${discarded} batch dikeluarkan dari stok.`
@@ -752,7 +765,8 @@ export function OperatorActions({
       } else if (message.includes("only the active Master Recipe version")) {
         userMessage = "Resep baru saja diperbarui. Perbarui halaman lalu pilih minumannya lagi.";
       } else if (message.includes("batch has not expired")) {
-        userMessage = "Ada batch terpilih yang belum kedaluwarsa. Pilih alasan yang sesuai.";
+        userMessage = "Ada batch yang belum kedaluwarsa. Kembali lalu periksa daftar terbaru.";
+        try { await onCommitted?.(); } catch { /* Keep the selection error visible. */ }
       } else if (message.includes("permission") || message.includes("function")) {
         userMessage = "Aksi belum tersedia untuk akunmu. Hubungi admin Kawansela.";
       }
@@ -839,6 +853,20 @@ export function OperatorActions({
   function discardSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedDiscardIds.length || !discardReason || (discardReason === "expired" && !allSelectedExpired)) return;
+    if (expiryOnly) {
+      const latest = new Map(preparedBatches.map((batch) => [batch.id, batch]));
+      const changed = discardSnapshot.some((batch) => selectedDiscardIds.includes(batch.id) &&
+        (!latest.get(batch.id)?.expired || latest.get(batch.id)?.remainingMl !== batch.remainingMl));
+      if (changed) {
+        const available = preparedBatches.filter((batch) => batch.expired && batch.remainingMl > 0);
+        const remaining = available.filter((batch) => selectedDiscardIds.includes(batch.id)).map((batch) => batch.id);
+        setDiscardSnapshot(available);
+        setSelectedDiscardIds(remaining);
+        setDiscardReason(remaining.length ? "expired" : "");
+        setFeedback({ tone: "neutral", message: "Stok berubah. Periksa kembali batch yang masih tersisa sebelum membuang." });
+        return;
+      }
+    }
     void commit({ kind: "discard_batches", locationId, batchIds: selectedDiscardIds, reason: discardReason });
   }
 
@@ -1034,7 +1062,8 @@ export function OperatorActions({
 
   const submitLabels: Record<ActionKind, string> = {
     receive: "Simpan stok masuk", production: "Simpan produksi", waste: "Simpan stok terbuang",
-    discard: selectedDiscardIds.length ? `Keluarkan ${selectedDiscardIds.length} batch` : "Keluarkan batch",
+    discard: expiryOnly ? `Buang ${selectedDiscardIds.length} batch` :
+      selectedDiscardIds.length ? `Keluarkan ${selectedDiscardIds.length} batch` : "Keluarkan batch",
     adjust_batch: "Simpan stok", adjust_ingredient: "Simpan stok",
     count: "Simpan hasil hitung", close: "Simpan tutup hari",
   };
@@ -1097,7 +1126,7 @@ export function OperatorActions({
               </button>
               <div>
                 {compactAction || active === "close" ? null : <span className={styles.eyebrow}>{active === "receive" ? "STOK DAPUR" : "OPERASIONAL GEROBAK"}</span>}
-                <h3 id={`${dialogId}-title`} ref={dialogTitleRef} tabIndex={-1}>{actionDetails[active].title}</h3>
+                <h3 id={`${dialogId}-title`} ref={dialogTitleRef} tabIndex={-1}>{active === "discard" && expiryOnly ? "Buang batch kedaluwarsa" : actionDetails[active].title}</h3>
               </div>
             </div>
             <p id={`${dialogId}-description`} className={styles.help}>{actionDetails[active].detail}</p>
@@ -1162,7 +1191,7 @@ export function OperatorActions({
               {active === "discard" ? (
                 <>
                   <div>
-                    {expiredDiscardIds.length ? (
+                    {!expiryOnly && expiredDiscardIds.length ? (
                       <button className={`${styles.secondary} ${styles.expiryShortcut}`} type="button" onClick={() => chooseDiscard(expiredDiscardIds)}>
                         Pilih semua kedaluwarsa
                       </button>
@@ -1186,7 +1215,7 @@ export function OperatorActions({
                     </fieldset>
                   </div>
                   <label>Alasan
-                    <select required disabled={!selectedDiscardIds.length} value={discardReason} onChange={(event) => setDiscardReason(event.target.value as DiscardReason | "")}>
+                    <select required disabled={expiryOnly || !selectedDiscardIds.length} value={discardReason} onChange={(event) => setDiscardReason(event.target.value as DiscardReason | "")}>
                       <option value="" disabled>Pilih alasan</option>
                       {Object.entries(discardReasons).map(([value, label]) => (
                         <option key={value} value={value} disabled={value === "expired" && !allSelectedExpired}>{label}</option>

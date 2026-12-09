@@ -183,3 +183,8 @@
   cursor: pointer;
 }
 .operatorBack:hover { background: var(--bg); }
+
+@media (max-width: 360px) {
+  .operatorShell .pageBar[data-coach-tool="hpp"] { column-gap: 4px; }
+  .operatorShell .pageBar[data-coach-tool="hpp"] .operatorBack { gap: 6px; padding-inline: 8px; }
+}

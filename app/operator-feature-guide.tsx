@@ -87,7 +87,7 @@ const guides = {
         film: stockGuideFilms.manage,
         steps: [
           "Buka Minuman → Kelola batch. Gunakan Ubah stok batch untuk mencocokkan catatan dengan stok yang benar-benar tersedia.",
-          "Untuk sisa yang harus dibuang, pilih Keluarkan batch dan tandai semua batch yang ingin dikeluarkan.",
+          "Jika muncul pengingat kedaluwarsa, ketuk Buang batch kedaluwarsa dan periksa daftarnya. Untuk alasan lain, gunakan Keluarkan batch dan pilih batch yang sesuai.",
           "Periksa pilihan dan alasannya sebelum menyimpan. Semua sisa dari batch terpilih akan tercatat terbuang.",
         ],
       },

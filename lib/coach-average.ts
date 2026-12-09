@@ -48,6 +48,17 @@ export function averageProjection(
       ? cups / totals.days
       : null;
 
+  const targets = projectionForMargin(margin, pace, plan);
+  const dailyRevenue =
+    targets.daily !== null && price !== null ? amount(targets.daily * price) : null;
+  return { hpp, price, margin, pace, ...targets, dailyRevenue };
+}
+
+export function projectionForMargin(
+  margin: number | null,
+  pace: number | null,
+  plan: Pick<Plan, "goal" | "expenses" | "days">,
+) {
   const goal = inputNumber(plan.goal);
   const expenses = inputNumber(plan.expenses);
   const days = inputNumber(plan.days);
@@ -67,13 +78,11 @@ export function averageProjection(
     days <= 31
       ? wholeUnits(monthly / days)
       : null;
-  const dailyRevenue =
-    daily !== null && price !== null ? amount(daily * price) : null;
   const daysNeeded =
     monthly !== null && pace !== null && pace > 0
       ? wholeUnits(monthly / pace)
       : null;
-  return { hpp, price, margin, pace, monthly, daily, dailyRevenue, daysNeeded };
+  return { monthly, daily, daysNeeded };
 }
 
 export function mixTotals(rows: readonly MixItem[]): AverageTotals {

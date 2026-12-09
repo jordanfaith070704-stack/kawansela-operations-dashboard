@@ -5,12 +5,13 @@ import { createClient } from "@/lib/supabase/client";
 import {
   baseUnit,
   calculatePlan,
+  hydrateTargetPlan,
+  targetPlanInputs,
+  targetMarginValue,
   ingredient,
   inputNumber,
   lineCost,
   newPlan,
-  SINGKAWANG_UMK_2026,
-  UMK_SOURCE,
   unitScale,
 } from "@/lib/coach-calculator";
 import type {
@@ -20,7 +21,6 @@ import type {
   Saved,
   Unit,
 } from "@/lib/coach-calculator";
-import { CoachMonthlyExpenses } from "./coach-monthly-expenses";
 import { CoachTarget } from "./coach-target";
 import styles from "./coach-calculator.module.css";
 
@@ -84,7 +84,9 @@ function Editor({
   onReload: () => void;
 }) {
   const initial = data.saved[0];
-  const [saved, setSaved] = useState(data.saved);
+  const [saved, setSaved] = useState(() => data.saved.map(entry => ({
+    ...entry, plan: openPlan(hydrateTargetPlan(data, entry.plan)),
+  })));
   const [source, setSource] = useState(
     initial
       ? "s:" + initial.id
@@ -95,7 +97,7 @@ function Editor({
   const [id, setId] = useState(() => initial?.id ?? crypto.randomUUID());
   const [revision, setRevision] = useState(initial?.revision ?? 0);
   const [plan, setPlan] = useState<Plan>(() =>
-    openPlan(initial?.plan ?? newPlan(data, data.menus[0])),
+    openPlan(initial ? hydrateTargetPlan(data, initial.plan) : newPlan(data, data.menus[0])),
   );
   const [openLine, setOpenLine] = useState<number | null>(
     !initial && !data.menus.length ? 0 : null,
@@ -104,6 +106,7 @@ function Editor({
     plan.lines.map(() => crypto.randomUUID()),
   );
   const [dirty, setDirty] = useState(false);
+  const [recipeEdited, setRecipeEdited] = useState(false);
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
   const [message, setMessage] = useState("");
@@ -125,7 +128,14 @@ function Editor({
     (!plan.goal || (inputNumber(plan.goal) ?? 0) > 0) &&
     inputNumber(plan.expenses) !== null;
 
+  const targetValid = (inputNumber(plan.goal) ?? 0) > 0 &&
+    /^([1-9]|[12]\d|3[01])$/.test(plan.days) && inputNumber(plan.expenses) !== null &&
+    (plan.targetBasis !== "manual" || targetMarginValue(plan.targetMargin) !== null);
+  const targetOnly = mode === "target" && !fieldsValid;
+  const canSave = mode === "target" ? targetValid : Boolean(fieldsValid);
+
   function update(next: Plan) {
+    if (mode === "cost") setRecipeEdited(true);
     setPlan(next);
     setDirty(true);
     setMessage("");
@@ -147,6 +157,7 @@ function Editor({
     setRevision(entry?.revision ?? 0);
     setKeys(next.lines.map(() => crypto.randomUUID()));
     setDirty(false);
+    setRecipeEdited(false);
     setConflict(false);
     setMessage("");
     setAdd(false);
@@ -169,21 +180,20 @@ function Editor({
     setAdd(false);
   }
   async function save() {
-    if (lock.current || !fieldsValid) return;
+    if (lock.current || !canSave) return;
     lock.current = true;
     setSaving(true);
     setMessage("");
     setConflict(false);
     try {
-      const { data: version, error } = await createClient()
-        .rpc("save_kawan_coach", {
-          p_location_id: locationId,
-          p_id: id,
-          p_revision: revision,
-          p_plan: plan,
-        })
-        .abortSignal(AbortSignal.timeout(20000));
-      if (error || typeof version !== "number") {
+      const scope = { p_location_id: locationId, p_id: id, p_revision: revision };
+      const db = createClient();
+      const request = targetOnly
+        ? db.rpc("save_kawan_coach_target", { ...scope, p_target: targetPlanInputs(plan), p_recipe_id: plan.recipeId ?? null })
+        : db.rpc("save_kawan_coach", { ...scope, p_plan: plan });
+      const { data: result, error } = await request.abortSignal(AbortSignal.timeout(20000));
+      const version = targetOnly ? result?.revision : result;
+      if (error || typeof version !== "number" || (targetOnly && !Array.isArray(result?.plan?.lines))) {
         if (error?.message.includes("simulation changed")) {
           setConflict(true);
           setMessage(
@@ -192,12 +202,19 @@ function Editor({
         } else setMessage("Simpan belum terkonfirmasi. Coba simpan lagi.");
         return;
       }
-      const entry: Saved = { id, revision: version, plan };
+      const storedPlan = targetOnly ? hydrateTargetPlan(data, result.plan as Plan) : plan;
+      const entry: Saved = { id, revision: version, plan: storedPlan };
       setSaved([entry, ...saved.filter((s) => s.id !== id)]);
       setRevision(version);
       setSource("s:" + id);
-      setDirty(false);
-      setMessage("Simulasi tersimpan untuk lokasi ini.");
+      if (!targetOnly || !recipeEdited) {
+        setDirty(false);
+        setRecipeEdited(false);
+        if (targetOnly) setPlan(storedPlan);
+      }
+      setMessage(mode === "target" ? (targetOnly && recipeEdited
+        ? "Target tersimpan. Lengkapi resep di Biaya per gelas untuk menyimpan perubahan resep."
+        : "Target tersimpan untuk lokasi ini.") : "Simulasi tersimpan untuk lokasi ini.");
     } catch {
       setMessage("Simpan belum terkonfirmasi. Coba simpan lagi.");
     } finally {
@@ -457,84 +474,19 @@ function Editor({
             saved={saved}
             id={id}
             onUpdate={update}
+            onEditCosts={() => setMode("cost")}
           />
-          <h3>Target bulanan</h3>
-          <NumberField
-            label="Target bersih per bulan (Rp)"
-            value={plan.goal}
-            onChange={(goal) => update({ ...plan, goal })}
-          />
-          <p>
-            Patokan UMK Singkawang 2026{" "}
-            <strong>{format(SINGKAWANG_UMK_2026)}</strong>.{" "}
-            <a href={UMK_SOURCE} target="_blank" rel="noopener noreferrer">
-              Lihat SK Gubernur
-            </a>
-          </p>
-          {plan.goal !== String(SINGKAWANG_UMK_2026) && (
-            <button
-              className={styles.textButton}
-              type="button"
-              onClick={() =>
-                update({ ...plan, goal: String(SINGKAWANG_UMK_2026) })
-              }
-            >
-              Pakai UMK Singkawang 2026
-            </button>
-          )}
-          <div className={styles.daysField}>
-            <label htmlFor="coach-days">Hari jualan per bulan</label>
-            <div className={styles.stepper}>
-              <button
-                type="button"
-                aria-label="Kurangi satu hari jualan"
-                disabled={Number(plan.days) <= 1}
-                onClick={() =>
-                  update({
-                    ...plan,
-                    days: String(
-                      Math.min(31, Math.max(1, (Number(plan.days) || 1) - 1)),
-                    ),
-                  })
-                }
-              >
-                −
-              </button>
-              <input
-                id="coach-days"
-                inputMode="numeric"
-                value={plan.days}
-                onChange={(e) => update({ ...plan, days: e.target.value })}
-              />
-              <button
-                type="button"
-                aria-label="Tambah satu hari jualan"
-                disabled={Number(plan.days) >= 31}
-                onClick={() =>
-                  update({
-                    ...plan,
-                    days: String(
-                      Math.min(31, Math.max(1, (Number(plan.days) || 0) + 1)),
-                    ),
-                  })
-                }
-              >
-                +
-              </button>
-            </div>
-          </div>
-          <CoachMonthlyExpenses plan={plan} onUpdate={update} />
         </div>
       )}
       <button
         type="button"
         className={styles.save}
         disabled={
-          !fieldsValid || saving || (!dirty && revision > 0) || conflict
+          !canSave || saving || (!dirty && revision > 0) || conflict
         }
         onClick={() => void save()}
       >
-        {saving ? "Menyimpan…" : "Simpan simulasi"}
+        {saving ? "Menyimpan…" : mode === "target" ? "Simpan target" : "Simpan simulasi"}
       </button>
       {message && <p role="status">{message}</p>}
       {conflict && (

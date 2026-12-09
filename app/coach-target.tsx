@@ -1,20 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   averageProjection,
+  projectionForMargin,
   mixTotals,
   type AverageTotals,
 } from "@/lib/coach-average";
 import {
-  calculatePlan,
+  recipeCost,
   inputNumber,
   newPlan,
+  targetMarginValue,
+  SINGKAWANG_UMK_2026,
+  UMK_SOURCE,
   type Plan,
   type CoachData,
   type Saved,
 } from "@/lib/coach-calculator";
 import { createClient } from "@/lib/supabase/client";
+import { CoachMonthlyExpenses } from "./coach-monthly-expenses";
 import styles from "./coach-target.module.css";
 
 type History = AverageTotals & { start: string; end: string };
@@ -32,6 +37,32 @@ const shortDate = new Intl.DateTimeFormat("id-ID", {
 const asMoney = (value: number | null) =>
   value === null ? "—" : rupiah.format(value);
 const empty: AverageTotals = { cups: null, revenue: null, cogs: null, days: 0 };
+const exampleMargin = "5000";
+const plainMoney = new Intl.NumberFormat("id-ID", {maximumFractionDigits: 9});
+
+function RupiahInput({ label, value, onChange }: {
+  label: string; value: string; onChange: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const amount = inputNumber(value);
+  const display = amount === null ? value : plainMoney.format(amount);
+  return <label>{label}
+    <input type="text" inputMode="numeric" autoComplete="off"
+      value={draft ?? display}
+      onFocus={event => {
+        setDraft(display);
+        event.currentTarget.select();
+      }}
+      onBlur={() => setDraft(null)}
+      onChange={event => {
+        const raw = event.target.value.replaceAll(".", "");
+        if (/^\d{0,12}$/.test(raw)) {
+          setDraft(event.target.value);
+          onChange(raw);
+        }
+      }} />
+  </label>;
+}
 
 export function CoachTarget({
   locationId,
@@ -40,6 +71,7 @@ export function CoachTarget({
   saved,
   id,
   onUpdate,
+  onEditCosts,
 }: {
   locationId: string;
   data: CoachData;
@@ -47,6 +79,7 @@ export function CoachTarget({
   saved: Saved[];
   id: string;
   onUpdate: (next: Plan) => void;
+  onEditCosts: () => void;
 }) {
   const [history, setHistory] = useState<History | null>(null);
   const [failed, setFailed] = useState(false);
@@ -84,217 +117,144 @@ export function CoachTarget({
     };
   }, [locationId, attempt]);
 
-  const basis =
-    plan.targetBasis ?? (history?.cups === 0 || failed ? "mix" : "actual");
+  const group = useId();
   const currentKey = plan.recipeId ?? "s:" + id;
-  const counts = plan.mixCounts ?? {};
-  const options = data.menus.map((menu) => ({
-    key: menu.id,
-    name: menu.name,
-    plan:
-      menu.id === currentKey
-        ? plan
-        : (saved.find((s) => s.plan.recipeId === menu.id)?.plan ??
-          newPlan(data, menu)),
-  }));
-  if (!options.some((m) => m.key === currentKey)) {
-    options.push({ key: currentKey, name: plan.name || "Racikan ini", plan });
-  }
-  for (const simulation of saved) {
-    if (simulation.plan.recipeId || simulation.id === id) continue;
-    options.push({
-      key: "s:" + simulation.id,
-      name: simulation.plan.name + " · simulasi",
-      plan: simulation.plan,
+  const options = useMemo(() => {
+    const rows = data.menus.map(menu => {
+      const entry = menu.id === currentKey ? { price: plan.price, lines: plan.lines } :
+        saved.find(s => s.plan.recipeId === menu.id)?.plan ?? newPlan(data, menu);
+      return { key: menu.id, name: menu.name, price: inputNumber(entry.price), hpp: recipeCost(entry) };
     });
-  }
-  const mix = mixTotals(
-    options.map((option) => ({
-      cups: Number(counts[option.key] || 0),
-      price: inputNumber(option.plan.price),
-      hpp: calculatePlan(option.plan).hpp,
-    })),
+    if (!rows.some(row => row.key === currentKey)) {
+      rows.push({ key: currentKey, name: plan.name || "Racikan ini", price: inputNumber(plan.price), hpp: recipeCost(plan) });
+    }
+    for (const entry of saved) {
+      if (!entry.plan.recipeId && entry.id !== id) {
+        rows.push({ key: "s:" + entry.id, name: entry.plan.name + " · simulasi",
+          price: inputNumber(entry.plan.price), hpp: recipeCost(entry.plan) });
+      }
+    }
+    return rows;
+  }, [currentKey, data, saved, id, plan.name, plan.price, plan.lines]);
+  const counts = plan.mixCounts;
+  const mix = useMemo(() => mixTotals(options.map(row => ({
+    ...row, cups: Number(counts?.[row.key] || 0),
+  }))), [counts, options]);
+  const recipe = options.find(row => row.key === currentKey)!;
+  const single = mixTotals([{ cups: 1, price: recipe.price, hpp: recipe.hpp }]);
+  const actual = averageProjection(history ?? empty, plan);
+  const hasMix = (mix.cups ?? 0) > 0;
+  const selected = plan.targetBasis ?? "actual";
+  const useHistory = selected === "actual" && actual.margin !== null;
+  const useMix = selected === "mix" && hasMix;
+  const fromMenu = averageProjection(useMix ? mix : { ...single, days: 0 }, plan);
+  const manual = selected === "manual" || (!useHistory && !useMix && fromMenu.margin === null);
+  const example = manual && plan.targetMargin === undefined;
+  const marginInput = plan.targetMargin ?? exampleMargin;
+  const computed = useHistory ? actual : fromMenu;
+  const margin = manual ? targetMarginValue(marginInput) : computed.margin;
+  const forecast = manual ? projectionForMargin(margin, null, plan) : computed;
+  const source = manual ? (example ? "Contoh" : "Estimasi sendiri") :
+    useHistory ? "Penjualan Kasir" : useMix ? "Campuran menu" : "Simulasi " + recipe.name;
+  const goal = inputNumber(plan.goal);
+  const expenses = inputNumber(plan.expenses);
+  const validDays = /^([1-9]|[12]\d|3[01])$/.test(plan.days);
+  const missingGoal = !goal || !validDays;
+  const issue = missingGoal ? "Isi target dan hari jualan" : expenses === null ? "Lengkapi biaya bulanan" :
+    margin !== null && margin <= 0 ? "Belum ada untung per gelas" : "Lengkapi untung per gelas";
+  const [section, setSection] = useState<"goal" | "basis" | "expenses" | null>(null);
+  const reveal = (key: "goal" | "basis" | "expenses") => {
+    setSection(key);
+    requestAnimationFrame(() => document.getElementById(group + key)?.focus({ preventScroll: true }));
+  };
+  const toggle = (key: "goal" | "basis" | "expenses") => setSection(current => current === key ? null : key);
+  const summary = (key: "goal" | "basis" | "expenses", title: string, hint: string) => (
+    <button type="button" id={group + key} className={styles.rowHeading}
+      aria-expanded={section === key} aria-controls={group + key + "-body"} onClick={() => toggle(key)}>
+      <span>{title}</span><span className={styles.rowHint}>{hint}</span>
+      <span aria-hidden="true">{section === key ? "−" : "+"}</span>
+    </button>
   );
-  const mixSet = (mix.cups ?? 0) > 0;
-  // Until a daily mix is entered, retain the current recipe's target without inventing a sales pace.
-  const unitExample = mixTotals([
-    { cups: 1, price: inputNumber(plan.price), hpp: calculatePlan(plan).hpp },
-  ]);
-  const totals =
-    basis === "actual"
-      ? (history ?? empty)
-      : mixSet
-        ? mix
-        : { ...unitExample, days: 0 };
-  const forecast = averageProjection(totals, plan);
-  const days = Number(plan.days);
-  const slower =
-    forecast.daysNeeded !== null &&
-    forecast.daily !== null &&
-    forecast.daysNeeded > days;
-  const goalsComplete =
-    (inputNumber(plan.goal) ?? 0) > 0 &&
-    inputNumber(plan.expenses) !== null &&
-    Number.isInteger(days) &&
-    days >= 1 &&
-    days <= 31;
-  const hasBasis = basis === "mix" || Boolean(history?.cups);
 
-  return (
-    <section className={styles.target} aria-label="Target penjualan semua menu">
-      <div className={styles.basis} role="group" aria-label="Dasar perhitungan">
-        <button
-          type="button"
-          aria-pressed={basis === "actual"}
-          onClick={() => onUpdate({ ...plan, targetBasis: "actual" })}
-        >
-          Rata-rata Kasir
-        </button>
-        <button
-          type="button"
-          aria-pressed={basis === "mix"}
-          onClick={() => onUpdate({ ...plan, targetBasis: "mix" })}
-        >
-          Simulasi menu
-        </button>
+  return <section className={styles.target} aria-label="Target penjualan semua menu">
+    <div className={styles.hero} aria-live="polite" aria-atomic="true">
+      <p className={styles.heroTop}>Untuk bersih <b>{asMoney(goal)}</b> per bulan</p>
+      {forecast.daily !== null ? <>
+        <p className={styles.heroAmount}><strong className={styles.heroNumber}>{quantity.format(forecast.daily)}</strong>{" "}
+          <span className={styles.heroUnit}>gelas per hari</span></p>
+        <p className={styles.heroMonth}>{quantity.format(forecast.monthly!)} gelas per bulan · {plan.days} hari jualan</p>
+      </> : <p className={styles.heroMonth}><b>{issue}</b></p>}
+      <p className={styles.heroBasis}>{source}{margin !== null && <> · Untung {asMoney(margin)}/gelas</>}</p>
+    </div>
+    {forecast.daily === null &&
+      <button className={styles.link} type="button" onClick={() => reveal(missingGoal ? "goal" : expenses === null ? "expenses" : "basis")}>{issue} →</button>}
+    <div className={styles.settings}>
+      <div className={styles.row}>
+        {summary("goal", "Ubah target", asMoney(goal))}
+        <div id={group + "goal-body"} hidden={section !== "goal"}><div className={styles.body}>
+          <RupiahInput label="Target bersih per bulan (Rp)" value={plan.goal} onChange={goal => onUpdate({ ...plan, goal })} />
+          <div className={styles.presets}>
+            <button type="button" onClick={() => onUpdate({ ...plan, goal: "3000000" })}>Rp3 juta</button>
+            {/singkawang/i.test(data.city) && <button type="button" onClick={() => onUpdate({ ...plan, goal: String(SINGKAWANG_UMK_2026) })}>UMK Singkawang</button>}
+          </div>
+          <label>Hari jualan per bulan<input type="text" inputMode="numeric" value={plan.days}
+            onChange={event => { if (/^\d{0,2}$/.test(event.target.value)) onUpdate({ ...plan, days: event.target.value }); }} /></label>
+          {/singkawang/i.test(data.city) && <small className={styles.note}>
+            UMK Singkawang 2026 {asMoney(SINGKAWANG_UMK_2026)}. <a href={UMK_SOURCE} target="_blank" rel="noopener noreferrer">Lihat sumber</a>
+          </small>}
+        </div></div>
       </div>
-      {basis === "actual" ? (
-        failed ? (
-          <p role="status">
-            Rata-rata Kasir belum bisa dimuat.{" "}
-            <button
-              className={styles.link}
-              type="button"
-              onClick={() => setAttempt((a) => a + 1)}
-            >
-              Coba lagi
-            </button>
-          </p>
-        ) : !history ? (
-          <p role="status">Memuat penjualan semua menu…</p>
-        ) : (
-          <p>
-            {shortDate.formatRange(
-              new Date(history.start + "T00:00:00Z"),
-              new Date(history.end + "T00:00:00Z"),
-            )}{" "}
-            · {quantity.format(history.cups ?? 0)} gelas dari semua menu dalam{" "}
-            {history.days} hari buka.
-            {history.cups === 0
-              ? " Belum ada gelas terjual pada periode ini. Pilih Simulasi menu untuk mencoba target."
-              : ""}
-          </p>
-        )
-      ) : (
-        <>
-          <h3>Rencana jual per hari</h3>
-          <p>Isi perkiraan gelas tiap menu yang mau dijual.</p>
-          <div className={styles.menus}>
-            {options.map((option) => (
-              <label className={styles.menu} key={option.key}>
-                <span>
-                  <strong>{option.name}</strong>
-                  <small>
-                    {asMoney(inputNumber(option.plan.price))} per gelas
-                  </small>
-                </span>
-                <input
-                  inputMode="numeric"
-                  type="text"
-                  pattern="[0-9]*"
-                  placeholder="0"
-                  maxLength={5}
-                  aria-label={`Gelas ${option.name} per hari`}
-                  value={counts[option.key] ?? ""}
-                  onChange={(event) => {
-                    if (/^\d{0,5}$/.test(event.target.value))
-                      onUpdate({
-                        ...plan,
-                        targetBasis: "mix",
-                        mixCounts: {
-                          ...counts,
-                          [option.key]: event.target.value,
-                        },
-                      });
-                  }}
-                />
-              </label>
-            ))}
-          </div>
-          {!mixSet && (
-            <small>
-              Target sementara memakai harga dan HPP{" "}
-              {plan.name || "racikan ini"}. Isi jumlah gelas untuk melihat hasil
-              gabungan.
-            </small>
-          )}
-        </>
-      )}
-      {hasBasis && (
-        <>
-          <dl className={styles.averages}>
-            <div>
-              <dt>Harga jual rata-rata</dt>
-              <dd>{asMoney(forecast.price)}</dd>
-            </div>
-            <div>
-              <dt>HPP rata-rata</dt>
-              <dd>{asMoney(forecast.hpp)}</dd>
-            </div>
-            <div>
-              <dt>Margin rata-rata</dt>
-              <dd>{asMoney(forecast.margin)}</dd>
-            </div>
-          </dl>
-          <div className={styles.result} aria-live="polite">
-            <div>
-              <small>Minimal jual per hari</small>
-              <strong>
-                {forecast.daily !== null
-                  ? `${quantity.format(forecast.daily)} gelas per hari`
-                  : "—"}
-              </strong>
-            </div>
-            <div>
-              <small>Estimasi waktu</small>
-              <strong>
-                {forecast.daysNeeded === null
-                  ? "—"
-                  : `${quantity.format(forecast.daysNeeded)} hari jualan`}
-              </strong>
-            </div>
-          </div>
-          {forecast.daily !== null && (
-            <p>
-              Perkiraan omzet per hari <b>{asMoney(forecast.dailyRevenue)}</b>{" "}
-              untuk jadwal {days} hari jualan. Target bulan ini{" "}
-              {quantity.format(forecast.monthly!)} gelas.
-            </p>
-          )}
-          {forecast.pace !== null && (
-            <p>
-              {basis === "actual" ? "Rata-rata Kasir" : "Rencana penjualan"}{" "}
-              <b>{quantity.format(forecast.pace)} gelas per hari</b>.
-              {slower
-                ? ` Dengan ritme ini, target melewati jadwal ${days} hari bulan ini.`
-                : ""}
-            </p>
-          )}
-          {forecast.daily === null && (
-            <p>
-              {forecast.hpp === null
-                ? basis === "actual"
-                  ? "Sebagian HPP penjualan belum lengkap. Coba Simulasi menu dengan biaya resep."
-                  : "Lengkapi biaya bahan dan kemasan menu yang dipilih di Biaya per gelas."
-                : forecast.margin !== null && forecast.margin <= 0
-                  ? "Harga jual rata-rata perlu melebihi HPP agar target tercapai."
-                  : !goalsComplete
-                    ? "Periksa target bersih dan jumlah hari jualan. Jika menambahkan biaya bulanan, lengkapi rincian atau hapus baris yang kosong."
-                    : "Lengkapi harga jual tiap menu yang dipilih."}
-            </p>
-          )}
-        </>
-      )}
-    </section>
-  );
+      <div className={styles.row}>
+        {summary("basis", "Dasar hitungan", source)}
+        <div id={group + "basis-body"} hidden={section !== "basis"}><div className={styles.body}>
+          <label>Hitung berdasarkan
+            <select className={styles.basisSelect} value={selected}
+              onChange={event => {
+                const targetBasis = event.target.value as Plan["targetBasis"];
+                onUpdate({ ...plan, targetBasis, targetMargin: targetBasis === "manual"
+                  ? plan.targetMargin ?? exampleMargin
+                  : targetMarginValue(plan.targetMargin) === null ? undefined : plan.targetMargin });
+              }}>
+              <option value="actual">Otomatis dari Kasir</option>
+              <option value="mix">Simulasi menu</option>
+              <option value="manual">Estimasi untung per gelas</option>
+            </select>
+          </label>
+          {selected === "actual" && <p className={styles.note}>
+            {failed ? <>Data Kasir belum tersedia. <button type="button" className={styles.link} onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></> :
+              !history ? "Memuat rata-rata Kasir…" :
+              useHistory ? <>{shortDate.formatRange(new Date(history.start + "T00:00:00Z"), new Date(history.end + "T00:00:00Z"))} · {quantity.format(history.cups ?? 0)} gelas terjual.</> :
+              history.cups ? "HPP penjualan Kasir belum lengkap." : "Belum ada penjualan pada periode ini."}
+          </p>}
+          {selected === "mix" && <>
+            <p className={styles.note}>Isi perkiraan jumlah gelas tiap menu per hari.</p>
+            <div className={styles.menus}>{options.map(row => <label className={styles.menu} key={row.key}>
+              <span>{row.name}{row.key === currentKey && !plan.recipeId && data.menus.some(menu => menu.name === row.name) ? " · simulasi" : ""}<small>{asMoney(row.price)} per gelas</small></span>
+              <input type="text" inputMode="numeric" placeholder="0" aria-label={`Gelas ${row.name} per hari`}
+                value={counts?.[row.key] ?? ""} onChange={event => {
+                  if (/^\d{0,5}$/.test(event.target.value)) onUpdate({ ...plan, mixCounts: { ...counts, [row.key]: event.target.value } });
+                }} />
+            </label>)}</div>
+          </>}
+          {manual && <><RupiahInput label="Perkiraan untung per gelas (Rp)" value={marginInput}
+            onChange={targetMargin => onUpdate({ ...plan, targetBasis: "manual", targetMargin })} />
+            <p className={styles.note}>{example ? "Rp5.000 adalah contoh. " : ""}Gunakan harga jual dikurangi biaya bahan dan kemasan satu gelas.</p></>}
+          {!manual && <div className={styles.detailsNumbers}>
+            <span>Harga jual per gelas <b>{asMoney(computed.price)}</b></span>
+            <span>HPP per gelas <b>{asMoney(computed.hpp)}</b></span>
+            {forecast.daysNeeded !== null && <span>Dengan ritme {quantity.format(computed.pace!)} gelas/hari <b>{quantity.format(forecast.daysNeeded)} hari jualan</b></span>}
+            {computed.dailyRevenue !== null && <span>Perkiraan omzet per hari <b>{asMoney(computed.dailyRevenue)}</b></span>}
+          </div>}
+          {!manual && forecast.daily === null && !missingGoal && expenses !== null &&
+            <button className={styles.link} type="button" onClick={onEditCosts}>Periksa biaya per gelas</button>}
+        </div></div>
+      </div>
+      <div className={styles.row}>
+        {summary("expenses", "Biaya usaha bulanan", asMoney(expenses))}
+        <div id={group + "expenses-body"} hidden={section !== "expenses"}><div className={styles.body}>
+          <CoachMonthlyExpenses plan={plan} onUpdate={onUpdate} />
+        </div></div>
+      </div>
+    </div>
+  </section>;
 }

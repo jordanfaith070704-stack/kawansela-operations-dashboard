@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { OperatorActions, type StockCountPlan } from "./operator-actions";
+import { discardableExpired, nextBatchExpiry } from "@/lib/operator-batch-expiry";
 import { validDrinkPlan, type DrinkClosePlan } from "@/lib/operator-close-drinks";
 import { OperatorCashDay } from "./operator-cash-day";
 import { LiveDrinkStock } from "./live-drink-stock";
@@ -158,6 +159,8 @@ export function OperatorOperations({
 }) {
   const [localStockSection, setLocalStockSection] = useState<StockSection>("drinks");
   const [manageBatchesExpanded, setManageBatchesExpanded] = useState(false);
+  const [openExpired, setOpenExpired] = useState(false);
+  const [, tickExpiry] = useState(0);
   const [inventory, setInventory] = useState<Inventory[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -352,11 +355,33 @@ export function OperatorOperations({
         ]
       : [],
   );
+  useEffect(() => {
+    if (view !== "Stok" || stockSection !== "drinks" || !batches.length) return;
+    let timer: number | undefined;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const now = Date.now();
+      const next = nextBatchExpiry(batches, now);
+      if (next !== null) timer = window.setTimeout(update, Math.min(next - now, 2147483647));
+    }
+    function update() {
+      if (!document.hidden) tickExpiry((previous) => previous + 1);
+      schedule();
+    }
+    schedule();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [batches, view, stockSection]);
+
   const now = Date.now();
   const batchEntries = batches.map((batch) => ({
     batch,
     label: `${batch.recipe_versions?.recipes?.name ?? "Minuman"} · ${batchDate.format(new Date(batch.produced_at))} WIB`,
-    expired: batch.status === "expired" || Date.parse(batch.use_by) <= now,
+    expired: discardableExpired(batch, now),
   }));
   const labelCounts = new Map<string, number>();
   for (const { label } of batchEntries) {
@@ -377,9 +402,7 @@ export function OperatorOperations({
       expired,
     };
   }).sort((first, second) => Number(second.expired) - Number(first.expired));
-  const expiredCount = drinkStock
-    ? drinkStock.reduce((sum, stock) => sum + Number(stock.expired_batch_count), 0)
-    : preparedBatches.filter((batch) => batch.expired).length;
+  const expiredCount = preparedBatches.filter((batch) => batch.expired).length;
   const totalReadyBatches = drinkStock?.reduce((sum, stock) => sum + Number(stock.batch_count), 0);
   const refresh = () => setReloadKey((key) => key + 1);
   const productionAction = recipeVersions.length > 0 ? (
@@ -534,6 +557,15 @@ export function OperatorOperations({
         </nav>
         {stockSection === "drinks" ? (
           <>
+            {!loading && !batchesError && expiredCount > 0 && (
+              <aside className={styles.expiredNotice} aria-label="Pengingat batch kedaluwarsa">
+                <strong>{quantity.format(expiredCount)} batch kedaluwarsa masih tersisa</strong>
+                <button type="button" className={styles.taskButton} onClick={() => {
+                  setManageBatchesExpanded(true);
+                  setOpenExpired(true);
+                }}>Buang batch kedaluwarsa</button>
+              </aside>
+            )}
             {productionStock}
             <details
               className={styles.homeDetails}
@@ -543,7 +575,6 @@ export function OperatorOperations({
             >
               <summary>
                 <span>Kelola batch</span>
-                {expiredCount > 0 ? <small>{quantity.format(expiredCount)} kedaluwarsa</small> : null}
               </summary>
               <div className={styles.homeDetailsBody}>
                 {batchesError ? (
@@ -558,6 +589,8 @@ export function OperatorOperations({
                   recipeVersions={recipeVersions}
                   drinkStock={drinkStock ?? []}
                   preparedBatches={preparedBatches}
+                  requestedAction={openExpired ? "discard_expired" : undefined}
+                  onActionOpened={() => setOpenExpired(false)}
                   visibleKinds={[
                     ...(drinkStock?.length ? ["adjust_batch" as const] : []),
                     ...(!batchesError && preparedBatches.length ? ["discard" as const] : []),
