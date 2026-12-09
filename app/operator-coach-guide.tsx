@@ -7,90 +7,102 @@ import { GuideDialog, GuideVideo } from "./guide-dialog";
 import styles from "./operator-feature-guide.module.css";
 
 type Lesson = { title: string; steps: string[] };
-type Topic = { file: string; transcript: string[]; lessons: Lesson[] };
+type VideoLesson = Lesson & { file: string; transcript: string[]; label?: string };
 
-const topics: Record<CoachTool, Topic> = {
-  hpp: {
-    file: "coach-hpp",
-    transcript: [
-      "Geser harga jual simulasi untuk melihat batas HPP.",
-      "Buka Target gelas → Biaya usaha per bulan → Tambah biaya. Pada contoh ini, transportasi Rp100.000 dan sewa Rp200.000 menghasilkan total Rp300.000 per bulan.",
-      "Lihat minimal gelas per hari dan estimasi waktu untuk mencapai target.",
-    ],
-    lessons: [
-      {
-        title: "Biaya per gelas dan harga jual",
-        steps: [
-          "Pilih resep lokasi atau mulai racikan baru. Periksa porsi bahan dan kemasan per gelas.",
-          "Ubah harga jual simulasi untuk melihat perubahan margin. Jika ingin menerapkan harga ke Kasir, buka Pengaturan → Ubah harga jual.",
-        ],
-      },
-      {
-        title: "Target gelas untuk beberapa menu",
-        steps: [
-          "Buka Target gelas, lalu isi target bersih bulanan dan jumlah hari jualan.",
-          "Pilih Rata-rata Kasir untuk memakai riwayat. Menu yang lebih sering terjual mendapat bobot lebih besar dalam rata-rata harga dan HPP.",
-          "Pilih Simulasi menu untuk mencoba jumlah gelas per menu per hari. Bandingkan perkiraan gelas yang bisa dijual dengan target harian.",
-        ],
-      },
-      {
-        title: "Biaya usaha bulanan",
-        steps: [
-          "Di Target gelas, cari Biaya usaha per bulan. Ketuk Tambah biaya, lalu pilih Sewa, Transportasi, atau Biaya lainnya.",
-          "Isi nominal per bulan. Untuk Biaya lainnya, beri nama yang mudah dikenali. Periksa totalnya atau hapus baris yang tidak dipakai. Jika tidak ada biaya tambahan, biarkan daftarnya kosong.",
-          "Ketuk Simpan simulasi untuk menyimpan target beserta rincian biaya.",
-        ],
-      },
-    ],
-  },
-  cash: {
-    file: "coach-kas",
-    transcript: [
-      "Buka Arus kas dan periksa hasil minggu ini.",
-      "Baca laba kotor dan pengeluaran yang tercatat.",
-      "Periksa dana operasional serta cadangan belanja sebelum mengambil sebagian laba.",
-    ],
-    lessons: [{
+const topics: Record<CoachTool, VideoLesson[]> = {
+  hpp: [
+    {
+      title: "Biaya per gelas dan harga jual",
+      file: "hpp-biaya-gelas",
+      label: "Biaya per gelas",
+      transcript: [
+        "Pilih Kopi susu di Biaya per gelas. Susu Rp20.000 per liter yang dipakai 100 mL per gelas memberi biaya Rp2.000.",
+        "Geser harga jual simulasi dari Rp12.000 ke Rp13.000. Pada contoh ini HPP Rp4.200 dan margin Rp8.800 per gelas.",
+      ],
+      steps: [
+        "Pilih resep lokasi atau mulai racikan baru. Periksa porsi bahan dan kemasan per gelas.",
+        "Ubah harga jual simulasi untuk melihat perubahan margin. Jika ingin menerapkan harga ke Kasir, buka Pengaturan → Ubah harga jual.",
+      ],
+    },
+    {
+      title: "Target gelas untuk beberapa menu",
+      file: "hpp-target-gelas",
+      label: "Target gelas",
+      transcript: [
+        "Buka Target gelas. Isi target bersih Rp3.000.000 dan jadwal jualan 25 hari.",
+        "Periksa Rata-rata Kasir, lalu pilih Simulasi menu. Coba 8 gelas Kopi susu dan 12 Americano per hari.",
+        "Hasil contoh ini adalah 19 gelas per hari, dengan estimasi waktu 24 hari.",
+      ],
+      steps: [
+        "Buka Target gelas, lalu isi target bersih bulanan dan jumlah hari jualan.",
+        "Pilih Rata-rata Kasir untuk memakai riwayat. Menu yang lebih sering terjual mendapat bobot lebih besar dalam rata-rata harga dan HPP.",
+        "Pilih Simulasi menu untuk mencoba jumlah gelas per menu per hari. Bandingkan perkiraan gelas yang bisa dijual dengan target harian.",
+      ],
+    },
+    {
+      title: "Biaya usaha bulanan",
+      file: "hpp-biaya-bulanan",
+      label: "Biaya usaha bulanan",
+      transcript: [
+        "Di Target gelas → Biaya usaha per bulan, pilih Tambah biaya.",
+        "Tambahkan Transportasi Rp100.000 dan Sewa Rp200.000. Jumlahnya Rp300.000 per bulan.",
+        "Periksa kembali target dan pilih Simpan simulasi untuk menyimpan rincian.",
+      ],
+      steps: [
+        "Di Target gelas, cari Biaya usaha per bulan. Ketuk Tambah biaya, lalu pilih Sewa, Transportasi, atau Biaya lainnya.",
+        "Isi nominal per bulan. Untuk Biaya lainnya, beri nama yang mudah dikenali. Periksa totalnya atau hapus baris yang tidak dipakai. Jika tidak ada biaya tambahan, biarkan daftarnya kosong.",
+        "Ketuk Simpan simulasi untuk menyimpan target beserta rincian biaya.",
+      ],
+    },
+  ],
+  cash: [
+    {
       title: "Putar modal atau ambil laba?",
+      file: "coach-kas",
+      transcript: [
+        "Buka Arus kas dan periksa hasil minggu ini.",
+        "Baca laba kotor dan pengeluaran yang tercatat.",
+        "Periksa dana operasional serta cadangan belanja sebelum mengambil sebagian laba.",
+      ],
       steps: [
         "Lihat hasil tujuh hari yang sudah selesai. Laba kotor berasal dari penjualan setelah refund struk, dikurangi HPP terjual.",
         "Jika HPP belum lengkap, catat harga beli saat menerima barang. Jika ada selisih, periksa Tutup Hari.",
         "Pertimbangkan mengambil sebagian laba bersih hanya setelah tagihan tertutup dan dana belanja berikutnya sudah disisihkan.",
       ],
-    }],
-  },
-  menus: {
-    file: "coach-tren",
-    transcript: [
-      "Pilih Hari ini atau 7 hari terakhir untuk melihat tren.",
-      "Pada grafik harian, pilih menu atau ketuk hari untuk membuka penjualannya.",
-      "Periksa menu terlaris dan jam paling ramai.",
-    ],
-    lessons: [{
+    },
+  ],
+  menus: [
+    {
       title: "Baca grafik dan menu terlaris",
+      file: "coach-tren",
+      transcript: [
+        "Pilih Hari ini atau 7 hari terakhir untuk melihat tren.",
+        "Pada grafik harian, pilih menu atau ketuk hari untuk membuka penjualannya.",
+        "Periksa menu terlaris dan jam paling ramai.",
+      ],
       steps: [
         "Pilih Hari ini atau 7 hari terakhir. Lihat menu terlaris dan jam ramai sesuai waktu lokasi.",
         "Di grafik mingguan, gunakan Menu di grafik untuk memilih minuman. Ketuk satu hari untuk melihat menu yang terjual pada hari itu.",
         "Buka Bandingkan menu per minggu untuk melihat perubahan penjualan dan margin sebelum menambah produksi.",
       ],
-    }],
-  },
-  stock: {
-    file: "coach-stok",
-    transcript: [
-      "Lihat jumlah gelas minuman yang tersedia dan terjual hari ini.",
-      "Baca jumlah batch setiap menu serta batas cup dan tutup.",
-      "Bandingkan sisa dengan pemakaian harian. Gunakan Terima barang setelah kiriman sampai di dapur.",
-    ],
-    lessons: [{
+    },
+  ],
+  stock: [
+    {
       title: "Putuskan kapan menambah stok",
+      file: "coach-stok",
+      transcript: [
+        "Lihat jumlah gelas minuman yang tersedia dan terjual hari ini.",
+        "Baca jumlah batch setiap menu serta batas cup dan tutup.",
+        "Bandingkan sisa dengan pemakaian harian. Gunakan Terima barang setelah kiriman sampai di dapur.",
+      ],
       steps: [
         "Stok saat ini menunjukkan minuman yang masih ada. Baca sisa gelas, jumlah batch dan penjualan tiap menu.",
         "Siap dijual memperhitungkan ketersediaan cup dan tutup. Cek kemasan jika angka ini lebih kecil dari stok minuman.",
         "Baca saran belanja, produksi, atau menunda batch. Cocokkan dengan stok fisik dapur sebelum bertindak.",
       ],
-    }],
-  },
+    },
+  ],
 };
 
 const todaySteps = [
@@ -111,6 +123,28 @@ function Steps({ lesson }: { lesson: Lesson }) {
   </ol>;
 }
 
+function CoachTopicLessons({ tool }: { tool: CoachTool }) {
+  const lessons = topics[tool];
+  const [index, setIndex] = useState(0);
+  const lesson = lessons[index];
+  return <>
+    {lessons.length > 1 && (
+      <div className={styles.hppChoices} role="group" aria-label="Pilih panduan Hitung HPP">
+        {lessons.map((item, i) => (
+          <button type="button" key={item.file} aria-pressed={i === index} onClick={() => setIndex(i)}>
+            {item.label ?? item.title}
+          </button>
+        ))}
+      </div>
+    )}
+    <GuideVideo key={lesson.file} name={lesson.title} file={lesson.file} transcript={lesson.transcript} />
+    <section className={styles.singleLesson}>
+      <h3>{lesson.title}</h3>
+      <Steps lesson={lesson} />
+    </section>
+  </>;
+}
+
 export function OperatorCoachGuide({ initialTool, onClose }: { initialTool?: string; onClose: () => void }) {
   const [tool, setTool] = useState<CoachTool | null>(() =>
     initialTool && Object.hasOwn(coachTools, initialTool) ? initialTool as CoachTool : null
@@ -125,29 +159,17 @@ export function OperatorCoachGuide({ initialTool, onClose }: { initialTool?: str
     }
   }, [tool]);
 
-  const topic = tool ? topics[tool] : null;
   return (
     <GuideDialog title={tool ? `Panduan ${coachTools[tool].title}` : "Panduan Coach"}
       closeLabel={tool ? "Tutup" : "Kembali"} onClose={onClose}>
       <div ref={content}>
-        {tool && topic ? (
+        {tool ? (
           <>
             <button className={styles.topicBack} type="button" onClick={() => {
               returning.current = tool;
               setTool(null);
             }}><span aria-hidden="true">←</span> Kembali ke Coach</button>
-            <GuideVideo key={tool} name={coachTools[tool].title} file={topic.file} transcript={topic.transcript} />
-            {topic.lessons.map((lesson, index) => topic.lessons.length > 1 ? (
-              <details key={lesson.title} className={styles.topicLesson} open={index === 0}>
-                <summary>{lesson.title}</summary>
-                <Steps lesson={lesson} />
-              </details>
-            ) : (
-              <section key={lesson.title} className={styles.singleLesson}>
-                <h3>{lesson.title}</h3>
-                <Steps lesson={lesson} />
-              </section>
-            ))}
+            <CoachTopicLessons key={tool} tool={tool} />
           </>
         ) : (
           <>

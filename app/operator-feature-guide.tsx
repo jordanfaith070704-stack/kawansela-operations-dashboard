@@ -10,21 +10,24 @@ import styles from "./operator-feature-guide.module.css";
 type Lesson = {
   title: string;
   steps: string[];
-  film?: { file: string; transcript: string[] };
+  film: { file: string; transcript: readonly string[] };
 };
-type Guide = { name: string; hint: string; transcript: string[]; lessons: Record<string, Lesson> };
+type Guide = { name: string; hint: string; lessons: Record<string, Lesson> };
 
 const guides = {
   kasir: {
     name: "Kasir", hint: "Catat pesanan tunai atau QRIS",
-    transcript: [
-      "Ketuk menu yang dipesan. Ketuk lagi untuk menambah satu gelas.",
-      "Periksa jumlah gelas dan total pesanan.",
-      "Setelah pembayaran diterima, pilih Catat tunai atau Catat QRIS.",
-    ],
     lessons: {
       sale: {
         title: "Catat penjualan",
+        film: {
+          file: "kasir",
+          transcript: [
+            "Ketuk menu yang dipesan. Ketuk lagi untuk menambah satu gelas.",
+            "Periksa jumlah gelas dan total pesanan.",
+            "Setelah pembayaran diterima, pilih Catat tunai atau Catat QRIS.",
+          ],
+        },
         steps: [
           "Ketuk setiap minuman sesuai pesanan pelanggan. Periksa jumlah gelas di pesanan.",
           "Cocokkan total dengan uang yang diterima. Untuk QRIS, tunggu pembayaran berhasil.",
@@ -33,6 +36,14 @@ const guides = {
       },
       availability: {
         title: "Mengapa jumlah siap jual berbeda?",
+        film: {
+          file: "stok-siap-jual",
+          transcript: [
+            "Pada contoh ini, tersedia 8 porsi Americano, 18 cup, dan 3 tutup.",
+            "Karena tersisa 3 tutup, Kasir menampilkan 3 gelas siap dijual. Ketuk Cek kemasan untuk membuka stok dapur.",
+            "Periksa jumlah tutup cup yang tersisa. Saat kiriman sampai, pilih Terima stok.",
+          ],
+        },
         steps: [
           "Buka Stok untuk melihat minuman yang sudah dibuat.",
           "Lihat jumlah cup dan tutup di Bahan & kemasan. Satu penjualan memakai satu cup dan satu tutup.",
@@ -43,14 +54,10 @@ const guides = {
   },
   stok: {
     name: "Stok dapur", hint: "Terima barang, buat dan kelola batch",
-    transcript: [
-      "Lihat stok saat ini dan jumlah yang terjual hari ini.",
-      "Buka Bahan & kemasan, lalu pilih Terima stok.",
-      "Pilih barang dan isi jumlah yang baru diterima sebelum menyimpan.",
-    ],
     lessons: {
       read: {
         title: "Baca stok minuman",
+        film: stockGuideFilms.read,
         steps: [
           "Stok saat ini menunjukkan berapa gelas minuman yang sudah disiapkan dan masih tersisa. Terjual hari ini menunjukkan gelas yang sudah dibeli pelanggan.",
           "Cari nama minuman untuk melihat jumlah batch, sisa gelas, dan gelas terjual.",
@@ -59,6 +66,7 @@ const guides = {
       },
       receive: {
         title: "Terima barang di dapur",
+        film: stockGuideFilms.receive,
         steps: [
           "Buka Bahan & kemasan → Terima stok. Pilih bahan atau kemasan yang datang.",
           "Isi jumlah yang baru diterima sesuai satuan di layar. Untuk 1 L espresso concentrate, isi 1 pada satuan liter.",
@@ -67,6 +75,7 @@ const guides = {
       },
       produce: {
         title: "Buat batch minuman",
+        film: stockGuideFilms.produce,
         steps: [
           "Setelah minuman selesai diracik, buka Stok → Minuman lalu pilih Catat produksi.",
           "Pilih resep dan isi jumlah batch yang dibuat. Contohnya, 1 batch Americano berisi 8 gelas ukuran 150 mL.",
@@ -75,6 +84,7 @@ const guides = {
       },
       manage: {
         title: "Koreksi atau keluarkan batch",
+        film: stockGuideFilms.manage,
         steps: [
           "Buka Minuman → Kelola batch. Gunakan Ubah stok batch untuk mencocokkan catatan dengan stok yang benar-benar tersedia.",
           "Untuk sisa yang harus dibuang, pilih Keluarkan batch dan tandai semua batch yang ingin dikeluarkan.",
@@ -85,14 +95,17 @@ const guides = {
   },
   laporan: {
     name: "Laporan", hint: "Lihat menu terlaris dan periksa struk",
-    transcript: [
-      "Pilih periode penjualan.",
-      "Lihat menu terlaris dan jumlah gelas terjual.",
-      "Buka Riwayat struk untuk memeriksa pesanan.",
-    ],
     lessons: {
       sales: {
         title: "Baca penjualan",
+        film: {
+          file: "laporan",
+          transcript: [
+            "Pilih periode penjualan.",
+            "Lihat menu terlaris dan jumlah gelas terjual.",
+            "Buka Riwayat struk untuk memeriksa pesanan.",
+          ],
+        },
         steps: [
           "Pilih Hari ini, 7 hari, atau Bulan ini sesuai periode yang ingin dilihat.",
           "Baca omzet dan jumlah gelas. Menu terlaris mengurutkan minuman berdasarkan gelas yang terjual.",
@@ -101,6 +114,14 @@ const guides = {
       },
       receipt: {
         title: "Koreksi metode bayar",
+        film: {
+          file: "koreksi-bayar",
+          transcript: [
+            "Buka Laporan → Riwayat struk dan pilih struk dua Kopi susu senilai Rp24.000.",
+            "Pilih Koreksi metode bayar. Pada contoh ini, struk tercatat tunai dan pelanggan sebenarnya membayar lewat QRIS. Isi alasannya.",
+            "Ketuk Simpan sebagai QRIS. Periksa perubahan Tunai → QRIS pada riwayat koreksi.",
+          ],
+        },
         steps: [
           "Buka Riwayat struk, cari transaksi, lalu pilih struknya.",
           "Jika salah memilih tunai atau QRIS, pilih Koreksi metode bayar. Periksa metode pengganti dan isi alasan.",
@@ -111,19 +132,21 @@ const guides = {
   },
   coach: {
     name: "Coach", hint: "Hitung HPP, target, laba dan kebutuhan stok",
-    transcript: [],
     lessons: {},
   },
   pengaturan: {
     name: "Pengaturan", hint: "Ubah harga jual, mulai dan tutup hari",
-    transcript: [
-      "Buka Pengaturan → Ubah harga jual.",
-      "Pilih minuman yang ingin diubah.",
-      "Masukkan harga baru dan simpan agar berlaku untuk penjualan berikutnya di lokasi ini.",
-    ],
     lessons: {
       price: {
         title: "Ubah harga di Kasir",
+        film: {
+          file: "pengaturan",
+          transcript: [
+            "Buka Pengaturan → Ubah harga jual.",
+            "Pilih minuman yang ingin diubah.",
+            "Masukkan harga baru dan simpan agar berlaku untuk penjualan berikutnya di lokasi ini.",
+          ],
+        },
         steps: [
           "Buka Ubah harga jual, lalu pilih menu.",
           "Isi harga jual baru per gelas dalam rupiah. Periksa digitnya sebelum menyimpan.",
@@ -132,6 +155,14 @@ const guides = {
       },
       opening: {
         title: "Mulai hari dan catat kas",
+        film: {
+          file: "mulai-hari",
+          transcript: [
+            "Buka Pengaturan → Ringkasan hari ini untuk memulai hari.",
+            "Isi modal tunai awal. Pada contoh ini tersedia Rp50.000. Ketuk Mulai hari.",
+            "Pilih Pengeluaran dan isi Rp10.000 untuk beli es batu. Ketuk Simpan catatan, lalu periksa riwayat kas.",
+          ],
+        },
         steps: [
           "Buka Ringkasan hari ini dan periksa tanggal operasional.",
           "Isi modal tunai awal sesuai uang fisik. Jika tidak ada uang awal, isi 0, lalu ketuk Mulai hari.",
@@ -156,6 +187,14 @@ const guides = {
       },
       recipe: {
         title: "Lihat resep",
+        film: {
+          file: "lihat-resep",
+          transcript: [
+            "Buka Pengaturan → Resep minuman.",
+            "Pilih Americano untuk melihat resep aktif. Pada contoh ini, versi 3 menghasilkan 1.200 mL atau 8 gelas masing-masing 150 mL.",
+            "Baca bahan dan urutan produksinya. Ketuk Kembali ke daftar resep untuk melihat minuman lain.",
+          ],
+        },
         steps: [
           "Pilih Resep minuman, lalu ketuk menu yang akan diracik.",
           "Ikuti takaran pada versi resep aktif.",
@@ -204,11 +243,11 @@ function FeatureDialog({ selection, onClose }: DialogProps) {
   return <GeneralGuide selection={selection} onClose={onClose} />;
 }
 
-const stockChoices: StockGuideFilm[] = ["produce", "receive"];
+const stockChoices: StockGuideFilm[] = ["produce", "receive", "read", "manage"];
 
 function StockGuide({ selection, onClose }: DialogProps) {
   const [topic, setTopic] = useState<StockGuideFilm | null>(() =>
-    selection.lesson === "produce" || selection.lesson === "receive" ? selection.lesson : null
+    selection.lesson && Object.hasOwn(stockGuideFilms, selection.lesson) ? selection.lesson as StockGuideFilm : null
   );
   const nav = useRef<HTMLElement>(null);
   const returning = useRef<StockGuideFilm | null>(null);
@@ -238,23 +277,13 @@ function StockGuide({ selection, onClose }: DialogProps) {
         <>
           <nav ref={nav} className={styles.stockChoices} aria-label="Video panduan stok dapur">
             {stockChoices.map(choice => (
-              <button className={styles.feature} data-feature={choice === "produce" ? "kasir" : "stok"}
+              <button className={styles.feature} data-feature={{ produce: "kasir", receive: "stok", read: "laporan", manage: "coach" }[choice]}
                 key={choice} data-topic={choice} type="button" onClick={() => setTopic(choice)}>
                 <span aria-hidden="true" className={styles.playFilm}>▶</span>
                 <strong>{stockGuideFilms[choice].name}</strong>
               </button>
             ))}
           </nav>
-          <h3 className={styles.stockCaption}>Ringkasan stok dapur</h3>
-          <GuideVideo key="stok" name="Stok dapur" file="stok" transcript={guides.stok.transcript} />
-          {(["read", "manage"] as const).map(key => (
-            <details className={styles.topicLesson} key={key}>
-              <summary>{guides.stok.lessons[key].title}</summary>
-              <ol className={styles.steps}>
-                {guides.stok.lessons[key].steps.map(step => <li key={step}>{step}</li>)}
-              </ol>
-            </details>
-          ))}
         </>
       )}
     </GuideDialog>
@@ -265,7 +294,7 @@ function GeneralGuide({ selection, onClose }: DialogProps) {
   const guide: Guide = guides[selection.feature];
   const [lessonKey, setLessonKey] = useState(selection.lesson ?? Object.keys(guide.lessons)[0]);
   const lesson = guide.lessons[lessonKey] ?? Object.values(guide.lessons)[0];
-  const film = lesson.film ?? { file: selection.feature, transcript: guide.transcript };
+  const film = lesson.film;
   return (
     <GuideDialog title={`Panduan ${guide.name}`} onClose={onClose}>
       <label className={styles.choose}>Cara memakai fitur
@@ -273,7 +302,7 @@ function GeneralGuide({ selection, onClose }: DialogProps) {
           {Object.entries(guide.lessons).map(([key, item]) => <option key={key} value={key}>{item.title}</option>)}
         </select>
       </label>
-      <GuideVideo key={film.file} name={lesson.film ? lesson.title : guide.name} {...film} />
+      <GuideVideo key={film.file} name={lesson.title} {...film} />
       <ol className={styles.steps} key={lessonKey} aria-label={lesson.title}>
         {lesson.steps.map(step => <li key={step}>{step}</li>)}
       </ol>

@@ -1,4 +1,22 @@
 export const stockGuideFilms = {
+  read: {
+    name: "Baca stok minuman",
+    file: "baca-stok",
+    transcript: [
+      "Di Stok → Minuman, dua menu pada contoh ini menyisakan total 12 gelas. Hari ini terjual 5 gelas.",
+      "Lihat baris Americano. Tersisa 8 gelas dan terjual 3 gelas.",
+      "Perbarui angka lalu buka Bahan & kemasan. Pada contoh ini tersedia 2 L espresso concentrate.",
+    ],
+  },
+  manage: {
+    name: "Koreksi atau keluarkan batch",
+    file: "kelola-batch",
+    transcript: [
+      "Buka Stok → Minuman → Kelola batch.",
+      "Ketuk Ubah stok batch dan pilih Americano. Pada contoh ini jumlah fisik 2 batch. Periksa, lalu Simpan stok.",
+      "Ketuk Keluarkan batch → Pilih semua kedaluwarsa. Periksa 2 batch yang dipilih dan alasan Kedaluwarsa, lalu ketuk Keluarkan 2 batch.",
+    ],
+  },
   produce: {
     name: "Buat batch minuman",
     file: "buat-batch",
