@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { coachTools, coachToolOrder, type CoachTool } from "./coach-tools";
+import type { CoachTool } from "./coach-tools";
+import { CoachToolGrid } from "./coach-tool-grid";
 import { LiveDrinkStock } from "./live-drink-stock";
 import { LiveSalesPanel } from "./live-sales-panel";
 import liveStyles from "./live-sales-panel.module.css";
@@ -150,28 +151,7 @@ function CoachHome({
           </div>
         </section>
       )}
-      <nav className={styles.toolGrid} aria-label="Fitur Kawan Coach">
-        {coachToolOrder.map((tool) => (
-          <button
-            key={tool}
-            type="button"
-            className={styles.tool}
-            data-tool={tool}
-            aria-label={coachTools[tool].title}
-            onClick={() => onOpenTool(tool)}
-          >
-            <span className={styles.art} aria-hidden="true">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-            <span aria-hidden="true" className={styles.arrow} />
-            <strong>{coachTools[tool].title}</strong>
-            <small>{coachTools[tool].hint}</small>
-          </button>
-        ))}
-      </nav>
+      <CoachToolGrid onOpenTool={onOpenTool} />
       {!today && error && (
         <button type="button" className={styles.secondary} onClick={onRetry}>
           Muat ulang ringkasan

@@ -20,6 +20,7 @@ import type {
   Saved,
   Unit,
 } from "@/lib/coach-calculator";
+import { CoachMonthlyExpenses } from "./coach-monthly-expenses";
 import { CoachTarget } from "./coach-target";
 import styles from "./coach-calculator.module.css";
 
@@ -66,6 +67,13 @@ function NumberField({
   );
 }
 
+function openPlan(plan: Plan): Plan {
+  // An optional monthly budget starts at zero for pre-itemization drafts.
+  return plan.expenseItems === undefined && plan.expenses === ""
+    ? { ...plan, expenses: "0" }
+    : plan;
+}
+
 function Editor({
   data,
   locationId,
@@ -86,8 +94,8 @@ function Editor({
   );
   const [id, setId] = useState(() => initial?.id ?? crypto.randomUUID());
   const [revision, setRevision] = useState(initial?.revision ?? 0);
-  const [plan, setPlan] = useState<Plan>(
-    () => initial?.plan ?? newPlan(data, data.menus[0]),
+  const [plan, setPlan] = useState<Plan>(() =>
+    openPlan(initial?.plan ?? newPlan(data, data.menus[0])),
   );
   const [openLine, setOpenLine] = useState<number | null>(
     !initial && !data.menus.length ? 0 : null,
@@ -115,7 +123,7 @@ function Editor({
     inputNumber(plan.price) !== null &&
     /^([1-9]|[12]\d|3[01])$/.test(plan.days) &&
     (!plan.goal || (inputNumber(plan.goal) ?? 0) > 0) &&
-    (!plan.expenses || inputNumber(plan.expenses) !== null);
+    inputNumber(plan.expenses) !== null;
 
   function update(next: Plan) {
     setPlan(next);
@@ -132,7 +140,7 @@ function Editor({
       return;
     const entry = saved.find((s) => "s:" + s.id === value);
     const menu = data.menus.find((m) => "m:" + m.id === value);
-    const next = entry?.plan ?? newPlan(data, menu);
+    const next = openPlan(entry?.plan ?? newPlan(data, menu));
     setPlan(next);
     setSource(value);
     setId(entry?.id ?? crypto.randomUUID());
@@ -474,59 +482,48 @@ function Editor({
               Pakai UMK Singkawang 2026
             </button>
           )}
-          <div className={styles.pair}>
-            <NumberField
-              label="Biaya usaha lain per bulan (Rp)"
-              value={plan.expenses}
-              example="Isi 0 jika nihil"
-              onChange={(expenses) => update({ ...plan, expenses })}
-            />
-            <div className={styles.daysField}>
-              <label htmlFor="coach-days">Hari jualan per bulan</label>
-              <div className={styles.stepper}>
-                <button
-                  type="button"
-                  aria-label="Kurangi satu hari jualan"
-                  disabled={Number(plan.days) <= 1}
-                  onClick={() =>
-                    update({
-                      ...plan,
-                      days: String(
-                        Math.min(31, Math.max(1, (Number(plan.days) || 1) - 1)),
-                      ),
-                    })
-                  }
-                >
-                  −
-                </button>
-                <input
-                  id="coach-days"
-                  inputMode="numeric"
-                  value={plan.days}
-                  onChange={(e) => update({ ...plan, days: e.target.value })}
-                />
-                <button
-                  type="button"
-                  aria-label="Tambah satu hari jualan"
-                  disabled={Number(plan.days) >= 31}
-                  onClick={() =>
-                    update({
-                      ...plan,
-                      days: String(
-                        Math.min(31, Math.max(1, (Number(plan.days) || 0) + 1)),
-                      ),
-                    })
-                  }
-                >
-                  +
-                </button>
-              </div>
+          <div className={styles.daysField}>
+            <label htmlFor="coach-days">Hari jualan per bulan</label>
+            <div className={styles.stepper}>
+              <button
+                type="button"
+                aria-label="Kurangi satu hari jualan"
+                disabled={Number(plan.days) <= 1}
+                onClick={() =>
+                  update({
+                    ...plan,
+                    days: String(
+                      Math.min(31, Math.max(1, (Number(plan.days) || 1) - 1)),
+                    ),
+                  })
+                }
+              >
+                −
+              </button>
+              <input
+                id="coach-days"
+                inputMode="numeric"
+                value={plan.days}
+                onChange={(e) => update({ ...plan, days: e.target.value })}
+              />
+              <button
+                type="button"
+                aria-label="Tambah satu hari jualan"
+                disabled={Number(plan.days) >= 31}
+                onClick={() =>
+                  update({
+                    ...plan,
+                    days: String(
+                      Math.min(31, Math.max(1, (Number(plan.days) || 0) + 1)),
+                    ),
+                  })
+                }
+              >
+                +
+              </button>
             </div>
           </div>
-          <p>
-            Masukkan biaya di luar HPP, seperti transportasi, sewa, dan biaya
-            pembayaran.
-          </p>
+          <CoachMonthlyExpenses plan={plan} onUpdate={update} />
         </div>
       )}
       <button

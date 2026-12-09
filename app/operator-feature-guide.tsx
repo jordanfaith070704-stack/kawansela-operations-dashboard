@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useState } from "react";
+import { GuideDialog, GuideVideo } from "./guide-dialog";
+import { OperatorCoachGuide } from "./operator-coach-guide";
 import type { CoachTool } from "./coach-tools";
 import styles from "./operator-feature-guide.module.css";
 
@@ -104,53 +106,8 @@ const guides = {
   },
   coach: {
     name: "Kawan Coach", hint: "Hitung HPP, target, laba dan kebutuhan stok",
-    transcript: [
-      "Buka Hitung HPP dan pilih menu.",
-      "Sesuaikan harga jual simulasi untuk melihat perubahan margin per gelas.",
-      "Buka Target gelas untuk memperkirakan kebutuhan penjualan.",
-    ],
-    lessons: {
-      hpp: {
-        title: "Hitung HPP dan coba harga",
-        steps: [
-          "Buka Hitung HPP. Pilih resep lokasi atau mulai racikan baru, lalu periksa biaya bahan dan kemasan per gelas.",
-          "Ubah harga jual dalam simulasi untuk melihat perubahan margin. Simulasi ini berlaku di Coach.",
-          "Untuk menerapkan harga ke Kasir, gunakan Pengaturan → Ubah harga jual.",
-        ],
-      },
-      target: {
-        title: "Target gelas untuk beberapa menu",
-        steps: [
-          "Di Hitung HPP, buka Target gelas. Isi target bersih, biaya usaha lain, dan jumlah hari jualan.",
-          "Pilih Rata-rata Kasir untuk memakai riwayat penjualan. Menu yang lebih sering terjual mendapat bobot lebih besar dalam rata-rata harga jual dan HPP.",
-          "Pilih Simulasi menu dan isi perkiraan gelas per menu per hari untuk mencoba komposisi lain. Bandingkan target gelas dengan laju penjualan sebelum menambah produksi.",
-        ],
-      },
-      cash: {
-        title: "Arus kas",
-        steps: [
-          "Buka Arus kas untuk melihat hasil tujuh hari yang sudah selesai.",
-          "Periksa laba kotor, pengeluaran, dan saran penggunaan uang usaha. Jika HPP belum lengkap, lengkapi harga beli untuk pembelian berikutnya.",
-          "Sebelum mempertimbangkan ambil laba, pastikan biaya dan tagihan tertutup serta dana belanja berikutnya sudah disisihkan.",
-        ],
-      },
-      menus: {
-        title: "Tren menu",
-        steps: [
-          "Buka Tren menu dan pilih Hari ini atau 7 hari terakhir. Lihat menu terlaris dan jam paling ramai di lokasi.",
-          "Untuk melihat pola satu minuman, pilih menunya di grafik. Ketuk hari tertentu untuk melihat menu yang terjual saat itu.",
-          "Bandingkan jumlah gelas dan margin per gelas sebelum menambah produksi. Tanda — pada grafik harian berarti belum ada aktivitas yang tercatat.",
-        ],
-      },
-      stock: {
-        title: "Saran stok dapur",
-        steps: [
-          "Buka Stok dapur di Kawan Coach. Cek gelas yang tersedia dan penjualan hari ini.",
-          "Baca saran belanja, produksi, atau menunda batch berdasarkan pemakaian yang tercatat.",
-          "Sebelum belanja atau meracik, cocokkan stok fisik dengan catatan dapur.",
-        ],
-      },
-    },
+    transcript: [],
+    lessons: {},
   },
   pengaturan: {
     name: "Pengaturan", hint: "Ubah harga jual, mulai dan tutup hari",
@@ -198,7 +155,13 @@ const guides = {
 
 type Feature = keyof typeof guides;
 type GuideSelection = { feature: Feature; lesson?: string };
-const featureOrder: Feature[] = ["kasir", "stok", "laporan", "coach", "pengaturan"];
+const featureIcons = {
+  kasir: "M5 3h14v8H5z M5 13h14l2 5v3H3v-3z M8 17h3 M15 17h2",
+  stok: "m3 7 9-4 9 4-9 4Z M3 7v10l9 4 9-4V7 M12 11v10",
+  laporan: "M5 3h14v18l-4-2-3 2-3-2-4 2Z M8 7h8 M8 11h4 M8 15h6",
+  coach: "M3 17V6l9-3 9 3v11l-9-3z M12 3v11 M5 20l7-3 7 3",
+} as const;
+const primaryFeatures = ["kasir", "stok", "laporan", "coach"] as const;
 
 export function guideForPage(view: string, tool?: CoachTool, supplies?: boolean): GuideSelection | null {
   switch (view) {
@@ -216,43 +179,22 @@ export function guideForPage(view: string, tool?: CoachTool, supplies?: boolean)
   }
 }
 
-function FeatureDialog({ selection, onClose }: { selection: GuideSelection; onClose: () => void }) {
-  const panel = useRef<HTMLDialogElement>(null);
-  const player = useRef<HTMLVideoElement>(null);
-  const titleId = useId();
+type DialogProps = { selection: GuideSelection; onClose: () => void };
+
+function FeatureDialog({ selection, onClose }: DialogProps) {
+  if (selection.feature === "coach") {
+    return <OperatorCoachGuide initialTool={selection.lesson} onClose={onClose} />;
+  }
+  return <GeneralGuide selection={selection} onClose={onClose} />;
+}
+
+function GeneralGuide({ selection, onClose }: DialogProps) {
   const guide: Guide = guides[selection.feature];
   const [lessonKey, setLessonKey] = useState(selection.lesson ?? Object.keys(guide.lessons)[0]);
-  const [videoError, setVideoError] = useState(false);
   const lesson = guide.lessons[lessonKey] ?? Object.values(guide.lessons)[0];
-  const path = "/panduan/" + selection.feature;
-
-  useEffect(() => {
-    const dialog = panel.current;
-    const media = player.current;
-    const origin = document.activeElement;
-    dialog?.showModal();
-    return () => {
-      media?.pause();
-      dialog?.close();
-      if (origin instanceof HTMLElement) origin.focus({ preventScroll: true });
-    };
-  }, []);
-
   return (
-    <dialog ref={panel} className={styles.dialog} aria-labelledby={titleId}
-      onCancel={event => { event.preventDefault(); onClose(); }}>
-      <div className={styles.head}>
-        <h2 id={titleId}>Panduan {guide.name}</h2>
-        <button className={styles.back} type="button" onClick={onClose}>Kembali</button>
-      </div>
-      <video ref={player} className={styles.video} controls playsInline preload="metadata"
-        aria-label={`Video panduan ${guide.name}`} poster={path + ".webp"} src={path + ".mp4"}
-        onError={() => setVideoError(true)} />
-      {videoError && <p role="status">Video belum bisa diputar. Baca langkahnya di bawah.</p>}
-      <details className={styles.transcript}>
-        <summary>Teks video</summary>
-        <ol>{guide.transcript.map(step => <li key={step}>{step}</li>)}</ol>
-      </details>
+    <GuideDialog title={`Panduan ${guide.name}`} onClose={onClose}>
+      <GuideVideo name={guide.name} file={selection.feature} transcript={guide.transcript} />
       <label className={styles.choose}>Cara memakai fitur
         <select value={lessonKey} onChange={event => setLessonKey(event.target.value)}>
           {Object.entries(guide.lessons).map(([key, item]) => <option key={key} value={key}>{item.title}</option>)}
@@ -261,7 +203,7 @@ function FeatureDialog({ selection, onClose }: { selection: GuideSelection; onCl
       <ol className={styles.steps} key={lessonKey} aria-label={lesson.title}>
         {lesson.steps.map(step => <li key={step}>{step}</li>)}
       </ol>
-    </dialog>
+    </GuideDialog>
   );
 }
 
@@ -279,15 +221,24 @@ export function GuideDirectory({ onIntro, pending }: { onIntro: () => void; pend
   return (
     <section className={styles.directory} aria-label="Panduan per fitur">
       <p>Pilih fitur untuk menonton panduan singkat.</p>
-      <ul>{featureOrder.map(feature => <li key={feature}>
-        <button className={styles.feature} type="button" onClick={() => setOpened(feature)} aria-haspopup="dialog">
-          <span className={styles.play} aria-hidden="true">▶</span>
-          <span><strong>{guides[feature].name}</strong><small>{guides[feature].hint}</small></span>
+      <ul aria-label="Empat panduan utama">{primaryFeatures.map(feature => <li key={feature}>
+        <button className={styles.feature} data-feature={feature} type="button" onClick={() => setOpened(feature)}
+          aria-label={`Panduan ${guides[feature].name}`} aria-haspopup="dialog">
+          <svg className={styles.featureIcon} aria-hidden="true" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d={featureIcons[feature]} />
+          </svg>
+          <span><strong>Panduan {guides[feature].name}</strong><small>{guides[feature].hint}</small></span>
         </button>
       </li>)}</ul>
-      <button type="button" className={styles.intro} onClick={onIntro}>
-        {pending ? "Lanjutkan panduan awal" : "Lihat panduan awal"}
-      </button>
+      <div className={styles.more}>
+        <button type="button" className={styles.intro} aria-haspopup="dialog" onClick={() => setOpened("pengaturan")}>
+          Panduan Pengaturan
+        </button>
+        <button type="button" className={styles.intro} onClick={onIntro}>
+          {pending ? "Lanjutkan panduan awal" : "Lihat panduan awal"}
+        </button>
+      </div>
       {opened && <FeatureDialog selection={{ feature: opened }} onClose={() => setOpened(null)} />}
     </section>
   );

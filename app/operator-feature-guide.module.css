@@ -10,44 +10,55 @@
 
 .directory ul {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .feature {
-  display: flex;
-  align-items: center;
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
   gap: 12px;
+  height: 100%;
+  min-height: 120px;
   width: 100%;
-  padding: 13px;
+  padding: 12px;
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-  color: var(--green);
+  border-radius: 14px;
+  background: #ffe2c3;
+  color: #552b15;
 }
+
+.feature[data-feature="stok"] { background: #dfead6; color: #244d36; }
+.feature[data-feature="laporan"] { background: #fae9af; color: #614315; }
+.feature[data-feature="coach"] { background: #e3e7f1; color: #344665; }
 
 .feature strong, .feature small {
   display: block;
+  overflow-wrap: anywhere;
 }
 
 .feature small {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: .84rem;
+  margin-top: 3px;
+  color: inherit;
+  font-size: .8rem;
+  line-height: 1.32;
 }
 
-.play {
-  display: grid;
-  place-items: center;
-  flex: 0 0 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: #ffe5d1;
-  color: #883b17;
-  font-size: .8rem;
+.featureIcon {
+  width: 31px;
+  height: 31px;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 8px;
 }
 
 .help, .intro, .back {
@@ -78,7 +89,12 @@
 }
 
 .intro {
-  margin-top: 14px;
+  padding-inline: 2px;
+  border: none;
+  background: transparent;
+  font-size: .85rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .dialog {
@@ -178,4 +194,54 @@
 @media (max-width: 360px) {
   .dialog { padding: 0 12px 14px; }
   .help { padding-inline: 8px; }
+}
+
+.topicBack {
+  display: block;
+  min-height: 44px;
+  margin: 0 0 6px;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  font-weight: 700;
+  text-align: left;
+}
+
+.topicLesson {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding-inline: 12px;
+}
+
+.topicLesson > summary {
+  min-height: 46px;
+  align-content: center;
+  cursor: pointer;
+  color: var(--green);
+  font-size: .95rem;
+  font-weight: 750;
+}
+
+.topicLesson[open] {
+  padding-bottom: 12px;
+}
+
+.topicLesson .steps {
+  margin-top: 0;
+}
+
+.topicLesson .transcript + .steps {
+  margin-top: 10px;
+}
+
+.singleLesson h3 {
+  margin: 14px 0 0;
+  color: var(--green);
+  font-size: 1rem;
+}
+
+.head h2:focus {
+  outline: none;
 }

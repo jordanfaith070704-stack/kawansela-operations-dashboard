@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import styles from "./operator-feature-guide.module.css";
+
+export function GuideDialog({ title, onClose, closeLabel = "Kembali", children }: {
+  title: string;
+  onClose: () => void;
+  closeLabel?: string;
+  children: ReactNode;
+}) {
+  const panel = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const origin = document.activeElement;
+    const dialog = panel.current;
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      if (origin instanceof HTMLElement) origin.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+    heading.current?.focus({ preventScroll: true });
+  }, [title]);
+
+  return <dialog ref={panel} className={styles.dialog} aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); onClose(); }}>
+    <div className={styles.head}>
+      <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
+      <button className={styles.back} type="button" onClick={onClose}>{closeLabel}</button>
+    </div>
+    {children}
+  </dialog>;
+}
+
+export function GuideVideo({ name, file, transcript }: {
+  name: string; file: string; transcript: readonly string[];
+}) {
+  const player = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const video = player.current;
+    return () => { video?.pause(); };
+  }, []);
+  return <>
+    <video ref={player} className={styles.video} controls playsInline preload="metadata"
+      aria-label={`Video panduan ${name}`} poster={`/panduan/${file}.webp`} src={`/panduan/${file}.mp4`}
+      onError={() => setError(true)} />
+    {error && <p role="status">Video belum bisa diputar. Baca langkahnya di bawah.</p>}
+    <details className={styles.transcript}>
+      <summary>Teks video</summary>
+      <ol>{transcript.map(step => <li key={step}>{step}</li>)}</ol>
+    </details>
+  </>;
+}

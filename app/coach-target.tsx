@@ -289,7 +289,7 @@ export function CoachTarget({
                 : forecast.margin !== null && forecast.margin <= 0
                   ? "Harga jual rata-rata perlu melebihi HPP agar target tercapai."
                   : !goalsComplete
-                    ? "Lengkapi target bersih, biaya usaha, dan hari jualan di bawah. Isi biaya dengan 0 jika nihil."
+                    ? "Periksa target bersih dan jumlah hari jualan. Jika menambahkan biaya bulanan, lengkapi rincian atau hapus baris yang kosong."
                     : "Lengkapi harga jual tiap menu yang dipilih."}
             </p>
           )}

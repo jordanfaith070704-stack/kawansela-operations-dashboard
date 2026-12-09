@@ -9,6 +9,7 @@ export type Ingredient = {
   price: string;
   used: string;
 };
+export type MonthlyExpense = { id: string; name: string; amount: string };
 export type Plan = {
   recipeId?: string;
   targetBasis?: "actual" | "mix";
@@ -16,6 +17,7 @@ export type Plan = {
   name: string;
   price: string;
   expenses: string;
+  expenseItems?: MonthlyExpense[];
   days: string;
   goal: string;
   lines: Ingredient[];
@@ -49,10 +51,58 @@ export function baseUnit(unit: Unit) {
 export function unitScale(unit: Unit) {
   return unit === "L" || unit === "kg" ? 1000 : 1;
 }
+const decimalInput = /^\d{1,12}(?:\.\d{1,9})?$/;
 export function inputNumber(value: string) {
-  if (!/^\d{1,12}([.]\d{1,9})?$/.test(value)) return null;
+  if (!decimalInput.test(value)) return null;
   return Number(value);
 }
+
+const rupiahScale = 1_000_000_000n;
+const expenseLimit = 1_000_000_000_000n * rupiahScale;
+
+function validExpenseLabel(value: string) {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    Array.from(value).length <= 80
+  );
+}
+
+export function monthlyExpenseTotal(
+  items: readonly MonthlyExpense[],
+): string | null {
+  let total = 0n;
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (
+      !item ||
+      !validExpenseLabel(item.id) ||
+      ids.has(item.id) ||
+      !validExpenseLabel(item.name) ||
+      typeof item.amount !== "string" ||
+      !decimalInput.test(item.amount)
+    )
+      return null;
+    ids.add(item.id);
+    const [whole, fraction = ""] = item.amount.split(".");
+    total += BigInt(whole) * rupiahScale + BigInt(fraction.padEnd(9, "0"));
+    if (total >= expenseLimit) return null;
+  }
+  const whole = String(total / rupiahScale);
+  const fraction = String(total % rupiahScale)
+    .padStart(9, "0")
+    .replace(/0+$/, "");
+  return fraction ? whole + "." + fraction : whole;
+}
+
+export function expenseRows(
+  plan: Pick<Plan, "expenses" | "expenseItems">,
+): MonthlyExpense[] {
+  if (plan.expenseItems !== undefined) return plan.expenseItems;
+  if ((inputNumber(plan.expenses) ?? 0) <= 0) return [];
+  return [{ id: "legacy", name: "Biaya sebelumnya", amount: plan.expenses }];
+}
+
 export function lineCost(line: Ingredient) {
   const pack = inputNumber(line.pack),
     price = inputNumber(line.price),
@@ -140,6 +190,7 @@ export function newPlan(data: CoachData, menu?: Menu): Plan {
     lines,
     days: "26",
     goal: /singkawang/i.test(data.city) ? String(SINGKAWANG_UMK_2026) : "",
-    expenses: "",
+    expenses: "0",
+    expenseItems: [],
   };
 }
