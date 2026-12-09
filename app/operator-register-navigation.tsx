@@ -7,6 +7,7 @@ const settingsItems = [
   { view: "Harga jual", label: "Ubah harga jual" },
   { view: "Resep", label: "Resep minuman" },
   { view: "Tutup Hari", label: "Tutup hari" },
+  { view: "Audit stok", label: "Audit stok mingguan" },
   { view: "Panduan operator", label: "Panduan operator" },
 ] as const;
 

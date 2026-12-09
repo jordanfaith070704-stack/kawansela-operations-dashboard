@@ -155,7 +155,7 @@ export function CoachTarget({
   const margin = manual ? targetMarginValue(marginInput) : computed.margin;
   const forecast = manual ? projectionForMargin(margin, null, plan) : computed;
   const source = manual ? (example ? "Contoh" : "Estimasi sendiri") :
-    useHistory ? "Penjualan Kasir" : useMix ? "Campuran menu" : "Simulasi " + recipe.name;
+    useHistory ? "Rata-rata Kasir" : useMix ? "Campuran menu" : "Simulasi " + recipe.name;
   const goal = inputNumber(plan.goal);
   const expenses = inputNumber(plan.expenses);
   const validDays = /^([1-9]|[12]\d|3[01])$/.test(plan.days);
@@ -221,10 +221,13 @@ export function CoachTarget({
             </select>
           </label>
           {selected === "actual" && <p className={styles.note}>
+            Harga jual dan HPP rata-rata dihitung per gelas terjual dari 7 hari terakhir yang sudah lewat. Menu yang lebih laku punya bobot lebih besar.
+          </p>}
+          {selected === "actual" && <p className={styles.note}>
             {failed ? <>Data Kasir belum tersedia. <button type="button" className={styles.link} onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></> :
               !history ? "Memuat rata-rata Kasir…" :
               useHistory ? <>{shortDate.formatRange(new Date(history.start + "T00:00:00Z"), new Date(history.end + "T00:00:00Z"))} · {quantity.format(history.cups ?? 0)} gelas terjual.</> :
-              history.cups ? "HPP penjualan Kasir belum lengkap." : "Belum ada penjualan pada periode ini."}
+              history.cups ? "HPP penjualan belum lengkap. Target memakai dasar hitungan yang tertulis di kartu." : "Belum ada penjualan. Target memakai dasar hitungan yang tertulis di kartu."}
           </p>}
           {selected === "mix" && <>
             <p className={styles.note}>Isi perkiraan jumlah gelas tiap menu per hari.</p>

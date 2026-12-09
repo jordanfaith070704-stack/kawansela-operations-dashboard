@@ -31,6 +31,7 @@ type Props = {
 type DashboardSubview = {
   coachTool?: CoachTool;
   stockSection?: StockSection;
+  stockAudit?: boolean;
   stockAction?: "receive" | "production";
   recipeId?: string;
   masterCatalog?: "items";
@@ -89,6 +90,7 @@ export function DashboardShell({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousRoute = useRef(route);
   const pageTitle = active === "Coach" && route.coachTool ? coachTools[route.coachTool].title
+    : route.stockAudit ? "Audit stok mingguan"
     : active === "Penjualan" ? "Laporan penjualan"
     : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
   const help = !isMaster && locationId ? guideForPage(active, route.coachTool, stockSection === "supplies") : null;
@@ -234,7 +236,10 @@ export function DashboardShell({
             Hubungi Kawansela Master untuk mengatur lokasi akun ini.
           </section>
         ) : !isMaster && active === "Kasir" ? null : !isMaster && active === "Pengaturan" ? (
-          <OperatorRegisterSettings locationName={locationName} onNavigate={openChild} onSignOut={signOut} />
+          <OperatorRegisterSettings locationName={locationName} onNavigate={view => {
+            if (view === "Audit stok") openChild("Stok", { stockSection: "supplies", stockAudit: true });
+            else openChild(view);
+          }} onSignOut={signOut} />
         ) : !isMaster && active === "Panduan operator" ? (
           <GuideDirectory />
         ) : !isMaster && active === "Harga jual" && locationId ? (
@@ -255,6 +260,7 @@ export function DashboardShell({
             locationId={locationId}
             navigation={{
               stockSection,
+              stockAudit: route.stockAudit,
               requestedAction: stockRequest === route ? route.stockAction : undefined,
               onActionOpened: () => setStockRequest(null),
               recipeId,

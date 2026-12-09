@@ -9,14 +9,6 @@ import {
 } from "@/lib/coach-calculator";
 import styles from "./coach-monthly-expenses.module.css";
 
-const categories = [
-  "Transportasi",
-  "Sewa",
-  "Listrik",
-  "Gaji dan honor",
-  "Internet",
-  "Biaya lainnya",
-];
 function displayAmount(value: string) {
   const [whole, fraction] = value.split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -31,7 +23,6 @@ export function CoachMonthlyExpenses({
   onUpdate: (next: Plan) => void;
 }) {
   const prefix = useId();
-  const [choosing, setChoosing] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [focusId, setFocusId] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
@@ -50,25 +41,16 @@ export function CoachMonthlyExpenses({
       expenses: monthlyExpenseTotal(items) ?? "",
     });
   }
-  function add(category: string) {
+  function add() {
     const id = crypto.randomUUID();
-    const custom = category === "Biaya lainnya";
-    commit([...rows, { id, name: custom ? "" : category, amount: "" }]);
-    setChoosing(false);
-    setFocusId(`${prefix}-${custom ? "name" : "amount"}-${id}`);
+    commit([...rows, { id, name: "", amount: "" }]);
+    setFocusId(`${prefix}-name-${id}`);
   }
   function change(id: string, patch: Partial<MonthlyExpense>) {
     commit(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   }
   return (
     <section className={styles.costs} aria-label="Biaya usaha per bulan">
-      <div className={styles.header}>
-        <h3>Biaya usaha per bulan</h3>
-        <small>Opsional</small>
-      </div>
-      <p className={styles.hint}>
-        Tambahkan pengeluaran rutin di luar bahan dan kemasan.
-      </p>
       {rows.length > 0 && (
         <ul className={styles.list}>
           {rows.map((row, index) => (
@@ -101,7 +83,6 @@ export function CoachMonthlyExpenses({
               <label>
                 <span>Nominal per bulan (Rp)</span>
                 <input
-                  id={`${prefix}-amount-${row.id}`}
                   inputMode="decimal"
                   type="text"
                   maxLength={27}
@@ -131,26 +112,10 @@ export function CoachMonthlyExpenses({
         type="button"
         className={styles.add}
         ref={addButton}
-        aria-expanded={choosing}
-        aria-controls={prefix + "-choices"}
-        onClick={() => setChoosing(!choosing)}
+        onClick={add}
       >
-        {choosing ? "Tutup pilihan" : "Tambah biaya"}
+        + Tambah biaya
       </button>
-      {choosing && (
-        <div
-          className={styles.choices}
-          id={prefix + "-choices"}
-          role="group"
-          aria-label="Pilih jenis biaya"
-        >
-          {categories.map((category) => (
-            <button type="button" key={category} onClick={() => add(category)}>
-              {category}
-            </button>
-          ))}
-        </div>
-      )}
       <div className={styles.total} aria-live="polite">
         <span>Total biaya per bulan</span>
         <strong>{total === null ? "—" : "Rp" + displayAmount(total)}</strong>

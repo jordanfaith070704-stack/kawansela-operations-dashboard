@@ -35,7 +35,7 @@ const topics: Record<CoachTool, VideoLesson[]> = {
       ],
       steps: [
         "Buka Target gelas. Angka besar menunjukkan berapa gelas yang perlu dijual per hari. Untuk mengganti nominal atau jumlah hari jualan, buka Ubah target.",
-        "Buka Dasar hitungan → Hitung berdasarkan. Pilih Otomatis dari Kasir untuk memakai rata-rata penjualan atau Simulasi menu untuk mencoba jumlah gelas per menu.",
+        "Buka Dasar hitungan → Hitung berdasarkan. Otomatis dari Kasir memakai harga jual dan HPP rata-rata per gelas terjual. Menu yang lebih laku mendapat bobot lebih besar. Simulasi menu memakai jumlah gelas yang kamu rencanakan.",
         "Jika memakai perkiraan sendiri, pilih Estimasi untung per gelas. Isi selisih harga jual dan HPP per gelas, periksa target harian yang baru, lalu ketuk Simpan target.",
       ],
     },
@@ -49,8 +49,8 @@ const topics: Record<CoachTool, VideoLesson[]> = {
         "Dengan 26 hari jualan pada contoh ini, target naik dari 18 ke 20 gelas per hari. Ketuk Simpan target untuk menyimpan rincian.",
       ],
       steps: [
-        "Di Target gelas, buka Biaya usaha bulanan. Ketuk Tambah biaya, lalu pilih Sewa, Transportasi, atau Biaya lainnya.",
-        "Isi nominal per bulan. Untuk Biaya lainnya, beri nama yang mudah dikenali. Periksa totalnya atau hapus baris yang tidak dipakai. Jika tidak ada biaya tambahan, biarkan daftarnya kosong.",
+        "Di Target gelas, buka Biaya usaha bulanan. Ketuk Tambah biaya, lalu isi nama dan nominal per bulan.",
+        "Ulangi untuk biaya lainnya. Periksa total biaya atau hapus baris yang tidak dipakai.",
         "Lihat perubahan target gelas per hari, lalu ketuk Simpan target untuk menyimpan rincian biaya.",
       ],
     },

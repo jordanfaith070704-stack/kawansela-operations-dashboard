@@ -2,10 +2,7 @@
   display: grid;
   gap: 10px;
   min-width: 0;
-  border-top: 1px solid var(--line, #dedbd1);
-  padding-top: 14px;
 }
-.header,
 .total,
 .rowHead {
   display: flex;
@@ -13,7 +10,6 @@
   justify-content: space-between;
   gap: 10px;
 }
-.header small,
 .hint {
   color: var(--muted, #645c50);
 }
@@ -54,26 +50,15 @@
   text-decoration: underline;
   color: #824017;
 }
-.add,
-.choices button {
+.add {
   min-height: 44px;
   padding: 6px 14px;
   border: 1px solid #bac8b6;
   border-radius: 10px;
   background: #fffaf1;
   color: #244a35;
-}
-.add {
   justify-self: start;
   font-weight: 700;
-}
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.choices button {
-  background: #edf2e7;
 }
 .total {
   padding: 10px 12px;

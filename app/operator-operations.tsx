@@ -15,6 +15,7 @@ export type StockSection = "drinks" | "supplies";
 type OperatorOperationsNavigation = {
   stockSection: StockSection;
   requestedAction?: "receive" | "production";
+  stockAudit?: boolean;
   onActionOpened?: () => void;
   recipeId?: string;
   openStockSection: (section: StockSection) => void;
@@ -543,6 +544,17 @@ export function OperatorOperations({
         {recipesButton}
       </div>
     );
+  if (view === "Stok" && navigation?.stockAudit) {
+    return <section className={styles.panel} aria-label="Audit stok mingguan">
+      <p>Hitung stok bahan dan kemasan yang ada, lalu periksa selisih dengan catatan sistem.</p>
+      {loading ? <p role="status">Memuat daftar audit…</p> : !countPlan ? (
+        <button type="button" className={styles.taskButton} onClick={refresh}>Coba muat daftar audit lagi</button>
+      ) : <OperatorActions locationId={locationId} recipeVersions={recipeVersions}
+        countPlan={countPlan} countItems={countItems} visibleKinds={["count"]}
+        defaultCountMode="full" onCommitted={refresh} />}
+    </section>;
+  }
+
   if (view === "Stok")
     return (
       <div className={styles.wrap}>
@@ -713,8 +725,8 @@ export function OperatorOperations({
         <h3>Sisa minuman saat tutup</h3>
         {drinkClosePlan.recorded ? drinkClosePlan.drinks.length ? drinkClosePlan.drinks.map(drink => (
           <div className={styles.row} key={drink.recipe_id}>
-            <div><strong>{drink.name}</strong><small>Sistem {quantity.format(drink.expected_cups)} gelas</small></div>
-            <div className={styles.quantity}><strong>{quantity.format(drink.actual_cups!)} gelas</strong>
+            <div><strong>{drink.name}</strong><small>Seharusnya {quantity.format(drink.expected_cups)} gelas</small></div>
+            <div className={styles.quantity}><strong>Sisa fisik {quantity.format(drink.actual_cups!)} gelas</strong>
               <small>{drink.variance_cups ? `Selisih ${drink.variance_cups > 0 ? "+" : ""}${quantity.format(drink.variance_cups)} gelas` : "Sesuai"}</small>
             </div>
           </div>)) : <p>Tidak ada sisa minuman saat diperiksa.</p> : <p>Jumlah gelas belum dicatat pada penutupan lama ini.</p>}

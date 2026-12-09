@@ -163,6 +163,7 @@ type Props = {
   onAction?: (action: OperatorAction) => Promise<OperatorActionResult>;
   onCommitted?: () => void | Promise<void>;
   visibleKinds?: ActionKind[];
+  defaultCountMode?: "daily" | "full";
   requestedAction?: "receive" | "production" | "discard_expired";
   onActionOpened?: () => void;
 };
@@ -350,6 +351,7 @@ export function OperatorActions({
   onAction,
   onCommitted,
   visibleKinds = ["receive", "production", "waste", "count", "close"],
+  defaultCountMode = "daily",
   requestedAction,
   onActionOpened,
 }: Props) {
@@ -472,7 +474,7 @@ export function OperatorActions({
     }
     setCountedValues({});
     setCountPlanSnapshot(kind === "count" ? countPlan ?? null : null);
-    setCountMode("daily");
+    setCountMode(defaultCountMode);
     setEmptyChecked(false);
     countAttempt.current = null;
     setSelectedReceiveId("");
@@ -1350,13 +1352,21 @@ export function OperatorActions({
                   <div className={styles.closeDrinks}>
                     <h4>Sisa minuman siap jual</h4>
                     <p className={styles.help}>Hitung gelas penuh yang masih bisa dituang dari batch layak jual di dapur. Isi 0 jika habis. Jumlah cup dan tutup tidak membatasi hitungan ini.</p>
-                    {closeSnapshot?.drinks.map((drink) => <label className={styles.closeDrinkRow} key={drink.recipe_id}>
-                      <span>{drink.name}<small>Menurut sistem {drink.expected_cups} gelas</small></span>
-                      <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" required
-                        aria-label={`Sisa ${drink.name} (gelas)`} placeholder="Gelas"
-                        value={drinkValues[drink.recipe_id] ?? ""}
-                        onChange={(event) => setDrinkValues({ ...drinkValues, [drink.recipe_id]: event.target.value })} />
-                    </label>)}
+                    {closeSnapshot?.drinks.map(drink => {
+                      const value = drinkValues[drink.recipe_id] ?? "";
+                      const actual = Number(value);
+                      const variance = /^\d+$/.test(value) && actual <= 2147483647
+                        ? actual - drink.expected_cups : null;
+                      return <label className={styles.closeDrinkRow} key={drink.recipe_id}>
+                        <span>{drink.name}<small>Seharusnya {drink.expected_cups} gelas</small>
+                          <small aria-live="polite">{variance === null ? "Isi sisa fisik" : variance === 0 ? "Sesuai" :
+                            `Selisih ${variance > 0 ? "+" : ""}${variance} gelas`}</small>
+                        </span>
+                        <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" required
+                          aria-label={`Sisa ${drink.name} (gelas)`} placeholder="Gelas" value={value}
+                          onChange={event => setDrinkValues({ ...drinkValues, [drink.recipe_id]: event.target.value })} />
+                      </label>;
+                    })}
                     {closeSnapshot && !closeSnapshot.drinks.length && <label className={styles.closeNoDrinks}>
                       <input type="checkbox" required checked={noDrinksChecked} onChange={(event) => setNoDrinksChecked(event.target.checked)} />
                       <span>Saya sudah memeriksa dapur dan tidak ada sisa minuman.</span>
