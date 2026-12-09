@@ -3,7 +3,10 @@
 import { FormEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { entryUnits, toBaseQuantity, type ConversionResult, type EntryUnit } from "@/lib/operator-units";
+import { countedDrinks, type DrinkClosePlan, type DrinkCount } from "@/lib/operator-close-drinks";
 import type { DrinkStock } from "./operator-drink-stock";
+import { GuideVideo } from "./guide-dialog";
+import { stockGuideFilms, type StockGuideFilm } from "./stock-guide-films";
 import styles from "./operator-actions.module.css";
 import {
   forgetStock, readPendingStock, rememberStock, stockMovementAction, stockStoragePrefix,
@@ -19,7 +22,7 @@ export const OPERATOR_RPC = {
   adjustIngredientStock: "set_operator_ingredient_quantity",
   recordStockMovement: "record_operator_stock_movement",
   completeStockOpname: "record_operator_stock_count",
-  closeDay: "close_daily_reconciliation",
+  closeDay: "close_operator_drink_day",
 } as const;
 
 export type RecipeVersionOption = { id: string; name: string; version: number; batchMl?: number; servingMl?: number };
@@ -116,6 +119,8 @@ export type OperatorAction =
     }
   | {
       kind: "close_day";
+      requestId: string;
+      drinkCounts: DrinkCount[];
       locationId: string;
       businessDate: string;
       openingCash: number;
@@ -141,6 +146,7 @@ type Props = {
   recipeVersions: RecipeVersionOption[];
   countItems?: CountItem[];
   countPlan?: StockCountPlan | null;
+  drinkClosePlan?: DrinkClosePlan | null;
   receiveItems?: ReceiveItem[];
   preparedBatches?: PreparedBatch[];
   drinkStock?: DrinkStock[];
@@ -176,7 +182,7 @@ const actionDetails: Record<ActionKind, { title: string; detail: string; summary
   adjust_ingredient: { title: "Edit stok bahan & kemasan", detail: "Masukkan jumlah yang tersedia sekarang.", summary: "" },
   waste: { title: "Catat terbuang", detail: "Catat bahan, kemasan, atau minuman yang dibuang.", summary: "Tumpah, rusak, kedaluwarsa" },
   count: { title: "Hitung fisik", detail: "Hitung bahan dan kemasan, lalu periksa selisihnya.", summary: "Cocokkan dengan stok fisik" },
-  close: { title: "Tutup hari", detail: "Cocokkan uang tunai dan laporan QRIS hari ini.", summary: "Cocokkan tunai dan QRIS" },
+  close: { title: "Tutup hari", detail: "Hitung sisa minuman yang masih bisa dijual, lalu cocokkan tunai dan QRIS.", summary: "Sisa minuman, tunai & QRIS" },
 };
 
 function localBusinessDate(timeZone = "Asia/Jakarta") {
@@ -227,6 +233,32 @@ function stockDisplayQuantity(item: ReceiveItem, baseQuantity: number) {
 
 function stockBaseQuantity(item: ReceiveItem, displayedQuantity: number) {
   return item.operatorStockUnit === "L" ? Number((displayedQuantity * 1000).toFixed(3)) : displayedQuantity;
+}
+
+function StockInputGuide({ topic }: { topic: StockGuideFilm }) {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const film = stockGuideFilms[topic];
+  return <div className={styles.inputGuide}>
+    <button ref={toggle} type="button" className={styles.guideToggle} aria-expanded={open} aria-controls={panelId}
+      onClick={() => setOpen(value => !value)}>
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="10" fill="#ffcb98" /><path d="m10 7 7 5-7 5z" fill="currentColor" />
+      </svg>
+      <span>Cara input · {film.name}</span>
+      <span aria-hidden="true" className={styles.disclosureMark}>{open ? "−" : "+"}</span>
+    </button>
+    <div id={panelId} hidden={!open}>
+      {open && <div className={styles.guideBody}>
+        <GuideVideo {...film} />
+        <button type="button" className={styles.resumeInput} onClick={() => {
+          setOpen(false);
+          toggle.current?.focus();
+        }}>Kembali mengisi</button>
+      </div>}
+    </div>
+  </div>;
 }
 
 function ProductionFields({ recipes }: { recipes: RecipeVersionOption[] }) {
@@ -307,6 +339,7 @@ export function OperatorActions({
   recipeVersions,
   countItems = [],
   countPlan,
+  drinkClosePlan,
   receiveItems = [],
   preparedBatches = [],
   drinkStock = [],
@@ -370,6 +403,11 @@ export function OperatorActions({
   const [adjustmentItem, setAdjustmentItem] = useState<CountItem | null>(null);
   const [adjustmentValue, setAdjustmentValue] = useState("");
   const [businessDate, setBusinessDate] = useState(() => localBusinessDate());
+  const [closeSnapshot, setCloseSnapshot] = useState<DrinkClosePlan | null>(null);
+  const [drinkValues, setDrinkValues] = useState<Record<string, string>>({});
+  const [noDrinksChecked, setNoDrinksChecked] = useState(false);
+  const closeAttempt = useRef<{ signature: string; requestId: string } | null>(null);
+  const drinkCounts = countedDrinks(closeSnapshot, drinkValues, noDrinksChecked);
   const [reconciliationValues, setReconciliationValues] = useState({ opening: 0, cash: 0, qris: 0, other: 0, refund: 0 });
   const [reconciliationEntered, setReconciliationEntered] = useState({ cash: false, qris: false });
   const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
@@ -452,7 +490,12 @@ export function OperatorActions({
       ? { id: defaultDrink.recipe_id, name: defaultDrink.name, unit: "batch", systemQuantity: defaultDrink.batch_count }
       : kind === "adjust_ingredient" && ingredientItems.length === 1 ? ingredientItems[0] : null);
     setWasteTarget("inventory");
-    setBusinessDate(cashDay?.businessDate ?? countPlan?.business_date ?? localBusinessDate());
+    if (kind === "close") {
+      setCloseSnapshot(drinkClosePlan ?? null);
+      setDrinkValues({});
+      setNoDrinksChecked(false);
+    }
+    setBusinessDate(cashDay?.businessDate ?? drinkClosePlan?.business_date ?? countPlan?.business_date ?? localBusinessDate());
     setReconciliationValues({ opening: cashDay?.openingCash ?? 0, cash: 0, qris: 0, other: 0, refund: 0 });
     setReconciliationEntered({ cash: false, qris: false });
     setActive(kind);
@@ -615,12 +658,16 @@ export function OperatorActions({
           p_other_cash_in: action.otherCashIn,
           p_cash_refund: action.cashRefund,
           p_note: action.note || null,
+          p_drink_counts: action.drinkCounts,
+          p_request_id: action.requestId,
         });
         if (error) throw error;
-        const result = data as { expected_cash?: number; expected_qris?: number; cash_variance?: number; qris_variance?: number } | null;
-        if (result) {
-          serverMessage = `Tutup hari tersimpan. Selisih tunai ${rupiah.format(Number(result.cash_variance ?? 0))}; QRIS ${rupiah.format(Number(result.qris_variance ?? 0))}.`;
+        if (!data || data.business_date !== action.businessDate || !data.closed_at ||
+          typeof data.cash_variance !== "number" || typeof data.qris_variance !== "number") {
+          throw new Error("Konfirmasi Tutup Hari belum diterima. Coba simpan lagi dengan isian yang sama.");
         }
+        serverMessage = `Sisa minuman dan Tutup Hari tersimpan. Selisih tunai ${rupiah.format(data.cash_variance)}, QRIS ${rupiah.format(data.qris_variance)}.`;
+        closeAttempt.current = null;
       }
       if (action.kind === "production") productionAttempt.current = null;
       if (action.kind === "adjust_batch" || action.kind === "adjust_ingredient") adjustmentAttempt.current = null;
@@ -668,8 +715,33 @@ export function OperatorActions({
         } else {
           userMessage = "Konfirmasi stok belum diterima. Setelah sinyal kembali, lanjutkan pencatatan yang sama.";
         }
+      } else if (action.kind === "close_day") {
+        if (message.includes("drink stock changed") || message.includes("drink menu changed")) {
+          userMessage = "Stok minuman berubah. Buka kembali Tutup hari dan periksa sisa gelas terbaru.";
+          setActive(null);
+          try { await onCommitted?.(); } catch { /* The next open reads a fresh plan. */ }
+        } else if (message.includes("already closed") || message.includes("day is closed") || message.includes("already used")) {
+          userMessage = "Penutupan sudah tercatat atau berubah. Periksa hasil yang tersimpan.";
+          try { await onCommitted?.(); } catch { /* A subsequent reload confirms the saved day. */ }
+        } else if (message.includes("date") || message.includes("day changed")) {
+          userMessage = "Tanggal operasional sudah berubah. Buka kembali Tutup hari untuk memuat tanggal terbaru.";
+          setActive(null);
+          try { await onCommitted?.(); } catch { /* Keep the date error visible. */ }
+        } else if (message.includes("variance") || message.includes("note") || message.includes("explain cash")) {
+          userMessage = "Isi catatan jika tunai atau QRIS berbeda dari penjualan yang tercatat.";
+        } else if (message.includes("unresolved payment") || message.includes("opening cash")) {
+          userMessage = "Catatan kas berubah. Periksa modal awal dan jenis pembayaran sebelum menutup hari.";
+          setActive(null);
+          try { await onCommitted?.(); } catch { /* The next open refreshes the day. */ }
+        } else if (message.includes("invalid drink count")) {
+          userMessage = "Periksa sisa setiap menu. Gunakan jumlah gelas utuh, termasuk 0 jika habis.";
+        } else if (message.includes("not authorized")) {
+          userMessage = "Akses lokasi berubah. Masuk kembali untuk memeriksa Tutup Hari.";
+        } else {
+          userMessage = "Penutupan belum terkonfirmasi. Periksa koneksi dan simpan lagi dengan isian yang sama.";
+        }
       } else if (message.includes("stock count day") || message.includes("stock changed after count")) {
-        userMessage = message.includes("stock changed") ? "Stok berubah setelah dihitung. Kembali dan hitung stok harian lagi sebelum tutup hari." : "Hari operasional sudah berganti atau sudah ditutup. Kembali lalu periksa tanggal terbaru.";
+        userMessage = message.includes("stock changed") ? "Stok berubah saat diperiksa. Buka kembali Hitung fisik untuk mencocokkan jumlah terbaru." : "Hari operasional sudah berganti atau sudah ditutup. Kembali lalu periksa tanggal terbaru.";
         try { await onCommitted?.(); } catch { /* Keep the conflict visible. */ }
       } else if (message.includes("stock changed")) {
         userMessage = "Stok baru saja berubah. Tutup lalu buka lagi formulir untuk mencocokkan jumlah terbaru.";
@@ -914,7 +986,11 @@ export function OperatorActions({
       "otherCashIn",
       "cashRefund",
     ].map(readMoney);
-    const activeDate = localBusinessDate(cashDay?.timezone ?? countPlan?.timezone);
+    if (!drinkCounts || !closeSnapshot || closeSnapshot.business_date !== businessDate) {
+      setFeedback({ tone: "error", message: "Periksa sisa minuman di dapur. Isi jumlah gelas untuk setiap menu, termasuk 0 jika habis." });
+      return;
+    }
+    const activeDate = localBusinessDate(cashDay?.timezone ?? closeSnapshot.timezone);
     if (businessDate !== activeDate || String(form.get("businessDate")) !== businessDate) {
       setFeedback({ tone: "error", message: "Tanggal operasional sudah berganti. Tutup formulir dan muat ulang halaman sebelum tutup hari." });
       return;
@@ -937,8 +1013,14 @@ export function OperatorActions({
       setFeedback({ tone: "error", message: "Jelaskan selisih tunai atau QRIS sebelum menyimpan tutup hari." });
       return;
     }
+    const signature = JSON.stringify([locationId, businessDate, values, note, drinkCounts]);
+    if (closeAttempt.current?.signature !== signature) {
+      closeAttempt.current = { signature, requestId: crypto.randomUUID() };
+    }
     void commit({
       kind: "close_day",
+      requestId: closeAttempt.current.requestId,
+      drinkCounts,
       locationId,
       businessDate: String(form.get("businessDate")),
       openingCash: values[0],
@@ -963,6 +1045,7 @@ export function OperatorActions({
   const adjustmentOpen = active === "adjust_batch" || active === "adjust_ingredient";
   const compactAction = active === "production" || active === "discard" || adjustmentOpen;
   const cannotSubmit = pending ||
+    (active === "close" && !drinkCounts) ||
     (active === "receive" && receiveItems.length === 0) ||
     (active === "production" && recipeVersions.length === 0) ||
     (active === "discard" && (!selectedDiscardIds.length || !discardReason)) ||
@@ -1013,11 +1096,13 @@ export function OperatorActions({
                 <span aria-hidden="true">←</span> Kembali
               </button>
               <div>
-                {compactAction ? null : <span className={styles.eyebrow}>{active === "receive" ? "STOK DAPUR" : "OPERASIONAL GEROBAK"}</span>}
+                {compactAction || active === "close" ? null : <span className={styles.eyebrow}>{active === "receive" ? "STOK DAPUR" : "OPERASIONAL GEROBAK"}</span>}
                 <h3 id={`${dialogId}-title`} ref={dialogTitleRef} tabIndex={-1}>{actionDetails[active].title}</h3>
               </div>
             </div>
             <p id={`${dialogId}-description`} className={styles.help}>{actionDetails[active].detail}</p>
+            {!recoveringStock && (active === "production" || active === "receive") &&
+              <StockInputGuide topic={active === "production" ? "produce" : "receive"} />}
             {feedback ? (
               <div className={`${styles.feedback} ${feedback.tone === "error" ? styles.error : styles.success}`} role={feedback.tone === "error" ? "alert" : "status"} tabIndex={-1}>{feedback.message}</div>
             ) : null}
@@ -1231,8 +1316,23 @@ export function OperatorActions({
 
               {active === "close" ? (
                 <>
-                  <label>Tanggal operasional gerobak<input name="businessDate" type="date" value={businessDate} readOnly aria-describedby="close-date-help" required /></label>
+                  <label>Tanggal operasional<input name="businessDate" type="date" value={businessDate} readOnly aria-describedby="close-date-help" required /></label>
                   <p className={styles.help} id="close-date-help">{cashDay ? "Tanggal dan modal mengikuti catatan buka hari. Uang masuk dan pengeluaran diambil dari catatan kas gerobak." : "Formulir ini khusus hari ini agar sesuai dengan angka penjualan yang ditampilkan. Hubungi admin untuk meninjau hari sebelumnya."}</p>
+                  <div className={styles.closeDrinks}>
+                    <h4>Sisa minuman siap jual</h4>
+                    <p className={styles.help}>Hitung gelas penuh yang masih bisa dituang dari batch layak jual di dapur. Isi 0 jika habis. Jumlah cup dan tutup tidak membatasi hitungan ini.</p>
+                    {closeSnapshot?.drinks.map((drink) => <label className={styles.closeDrinkRow} key={drink.recipe_id}>
+                      <span>{drink.name}<small>Menurut sistem {drink.expected_cups} gelas</small></span>
+                      <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" required
+                        aria-label={`Sisa ${drink.name} (gelas)`} placeholder="Gelas"
+                        value={drinkValues[drink.recipe_id] ?? ""}
+                        onChange={(event) => setDrinkValues({ ...drinkValues, [drink.recipe_id]: event.target.value })} />
+                    </label>)}
+                    {closeSnapshot && !closeSnapshot.drinks.length && <label className={styles.closeNoDrinks}>
+                      <input type="checkbox" required checked={noDrinksChecked} onChange={(event) => setNoDrinksChecked(event.target.checked)} />
+                      <span>Saya sudah memeriksa dapur dan tidak ada sisa minuman.</span>
+                    </label>}
+                  </div>
                   <div className={styles.moneyGrid}>
                     <label>Modal tunai awal (Rp)<input name="openingCash" type="number" min="0" step="1" inputMode="numeric" value={cashDay?.openingCash ?? reconciliationValues.opening} readOnly={Boolean(cashDay)} onChange={(event) => setReconciliationValues((value) => ({ ...value, opening: Number(event.target.value) || 0 }))} required /></label>
                     <label>Seluruh uang fisik (Rp)<input name="actualCash" type="number" min="0" step="1" inputMode="numeric" placeholder="Hasil hitung uang, termasuk modal" onChange={(event) => { setReconciliationValues((value) => ({ ...value, cash: Number(event.target.value) || 0 })); setReconciliationEntered((value) => ({ ...value, cash: event.target.value !== "" })); }} required /></label>

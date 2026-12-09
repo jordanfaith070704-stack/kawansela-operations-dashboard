@@ -46,15 +46,11 @@ export default async function Dashboard() {
         </div>
       </main>
     );
-  const guide = !master && location ? await supabase.from("operator_guide_status")
-    .select("pending").eq("user_id", user.id)
-    .abortSignal(AbortSignal.timeout(3_000)).maybeSingle() : null;
   const dashboard = (
     <StockActorProvider actorId={user.id}>
       <DashboardShell
         key={user.id}
         master={master}
-        operatorGuidePending={guide?.error ? null : guide?.data?.pending === true}
         operatorId={master ? undefined : user.id}
         locationTimeZone={master ? undefined : location?.timezone}
         locationId={master ? null : (location?.id ?? null)}

@@ -55,6 +55,14 @@
   box-shadow: 0 20px 80px #15181140;
 }
 .dialog::backdrop { background: #15181199; }
+.inputGuide { min-width: 0; border: 1px solid var(--line, #d7ccbb); border-radius: 12px; background: var(--paper, #fffcf6); }
+.guideToggle, .resumeInput { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--green, #244d36); font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer; }
+.guideToggle { width: 100%; }
+.guideToggle svg { flex: none; }
+.disclosureMark { margin-left: auto; font-size: 20px; }
+.guideBody { display: grid; gap: 6px; padding: 0 10px 8px; }
+.resumeInput { justify-self: start; text-decoration: underline; text-underline-offset: 3px; }
+.guideToggle:focus-visible, .resumeInput:focus-visible { outline: 3px solid var(--green, #244d36); }
 .form { margin: 0; padding: 0 22px; min-width: 0; display: grid; gap: 16px; }
 .formHeader { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; margin: 0 -22px; padding: 20px 22px 14px; border-bottom: 1px solid var(--line, #d7ccbb); background: var(--paper, #fffcf6); }
 .formHeader > div { min-width: 0; }
@@ -133,3 +141,10 @@
 .card[data-kind="discard"], .card[data-kind="adjust_batch"], .card[data-kind="adjust_ingredient"] { min-height: 48px; }
 .fields details > summary { color: var(--green, #244d36); cursor: pointer; padding: 10px 0; }
 .fields details > label { margin-top: 8px; }
+
+.closeDrinks { display: grid; gap: 9px; padding: 12px; border: 1px solid #d1d5c7; border-radius: 12px; background: #f1f4e9; }
+.closeDrinks h4 { margin: 0; color: #244d36; }
+.fields label.closeDrinkRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, 28%); align-items: center; gap: 8px; }
+.closeDrinkRow small { display: block; font-size: 12px; font-weight: 500; }
+.fields label.closeNoDrinks { display: flex; align-items: center; gap: 9px; }
+.closeNoDrinks input[type="checkbox"] { width: 20px; height: 20px; min-height: 20px; flex: none; }

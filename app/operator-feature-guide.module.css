@@ -245,3 +245,28 @@
 .head h2:focus {
   outline: none;
 }
+
+.stockChoices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stockChoices .feature {
+  min-height: 86px;
+  gap: 6px;
+}
+
+.playFilm {
+  font-size: 1.05rem;
+}
+
+.stockCaption {
+  margin: 16px 0 8px;
+  color: var(--green);
+  font-size: 1rem;
+}
+
+.choose + .video {
+  margin-top: 10px;
+}

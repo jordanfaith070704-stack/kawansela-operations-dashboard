@@ -7,8 +7,7 @@ import type { MasterCartSection } from "./location-detail";
 import { LocationWizard } from "./location-wizard";
 import { OperatorMenuPrices } from "./operator-menu-prices";
 import { OperatorHome } from "./operator-home";
-import { OperatorGuide } from "./operator-guide";
-import { guideForPage, PageHelp } from "./operator-feature-guide";
+import { GuideDirectory, guideForPage, PageHelp } from "./operator-feature-guide";
 import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator-register-navigation";
 import { OperatorRegisterScreen } from "./operator-register-screen";
 import { MasterOverview } from "./master-overview";
@@ -24,7 +23,6 @@ import styles from "./shell-v10.module.css";
 type Props = {
   master: boolean;
   operatorId?: string;
-  operatorGuidePending?: boolean | null;
   locationTimeZone?: string;
   locationId: string | null;
   locationName: string;
@@ -33,7 +31,7 @@ type Props = {
 type DashboardSubview = {
   coachTool?: CoachTool;
   stockSection?: StockSection;
-  guideStockAction?: "receive" | "production";
+  stockAction?: "receive" | "production";
   recipeId?: string;
   masterCatalog?: "items";
   masterLocationId?: string;
@@ -55,7 +53,6 @@ function backDestination(route: DashboardRoute) {
 }
 
 function rootView(route: DashboardRoute): string {
-  if (route.view === "Stok" && route.parent?.view === "Panduan operator") return "Stok";
   return route.parent ? rootView(route.parent) : route.view;
 }
 
@@ -79,18 +76,13 @@ const masterMobileLabels = {
 export function DashboardShell({
   master: isMaster,
   operatorId,
-  operatorGuidePending = false,
   locationTimeZone,
   locationId,
   locationName,
   locationMeta,
 }: Props) {
   const router = useRouter();
-  const [guidePending, setGuidePending] = useState(operatorGuidePending);
-  const [route, setRoute] = useState<DashboardRoute>(() => {
-    if (isMaster) return { view: masterNav[0] };
-    return { view: operatorGuidePending && operatorId && locationId ? "Panduan operator" : "Kasir" };
-  });
+  const [route, setRoute] = useState<DashboardRoute>({ view: isMaster ? masterNav[0] : "Kasir" });
   const [stockRequest, setStockRequest] = useState<DashboardRoute | null>(null);
   const { view: active, parent, recipeId, stockSection = "drinks" } = route;
   const [editingPrice, setEditingPrice] = useState(false);
@@ -129,24 +121,14 @@ export function DashboardShell({
 
   useEffect(() => {
     document.title = `${pageTitle} · Kawansela Operations`;
-    if (previousRoute.current.view === "Panduan operator" && previousRoute.current !== route) scrollToTop();
     if (previousRoute.current !== route) headingRef.current?.focus({ preventScroll: true });
     previousRoute.current = route;
   }, [route, pageTitle]);
 
-  function leaveGuide(destination: "return" | "stock") {
-    setGuidePending(false);
-    setRoute(current => {
-      if (current !== route) return current;
-      if (destination === "stock") return { view: "Stok", stockSection: "supplies", parent: { view: "Stok" } };
-      return current.parent ?? { view: "Kasir" };
-    });
-  }
-
-  function openGuideStock(action: "receive" | "production") {
+  function openStockAction(action: "receive" | "production") {
     const next: DashboardRoute = {
       view: "Stok", stockSection: action === "receive" ? "supplies" : "drinks",
-      guideStockAction: action, parent: { ...route, guideStockAction: action },
+      stockAction: action, parent: route,
     };
     setStockRequest(next);
     setRoute(next);
@@ -253,9 +235,8 @@ export function DashboardShell({
           </section>
         ) : !isMaster && active === "Kasir" ? null : !isMaster && active === "Pengaturan" ? (
           <OperatorRegisterSettings locationName={locationName} onNavigate={openChild} onSignOut={signOut} />
-        ) : !isMaster && active === "Panduan operator" && operatorId ? (
-          <OperatorGuide operatorId={operatorId} pending={guidePending !== false} startOnboarding={!parent && Boolean(guidePending)} onLeave={leaveGuide}
-            initialStockAction={route.guideStockAction} onOpenStockAction={openGuideStock} />
+        ) : !isMaster && active === "Panduan operator" ? (
+          <GuideDirectory />
         ) : !isMaster && active === "Harga jual" && locationId ? (
           <OperatorMenuPrices locationId={locationId} onEditingChange={setEditingPrice} />
         ) : !isMaster && active === "Hari Ini" && locationId ? (
@@ -265,7 +246,7 @@ export function DashboardShell({
         ) : !isMaster && active === "Coach" && locationId ? (
           <OperatorBusinessReport key={locationId} locationId={locationId} tool={route.coachTool}
             onOpenTool={coachTool => openChild("Coach", { coachTool })} onDailyClose={() => openChild("Tutup Hari")}
-            onOpenStock={(stockSection) => openChild("Stok", { stockSection })} onReceive={() => openGuideStock("receive")} />
+            onOpenStock={(stockSection) => openChild("Stok", { stockSection })} onReceive={() => openStockAction("receive")} />
         ) : !isMaster &&
           locationId &&
           ["Produksi", "Stok", "Resep", "Tutup Hari"].includes(active) ? (
@@ -274,7 +255,7 @@ export function DashboardShell({
             locationId={locationId}
             navigation={{
               stockSection,
-              requestedAction: stockRequest === route ? route.guideStockAction : undefined,
+              requestedAction: stockRequest === route ? route.stockAction : undefined,
               onActionOpened: () => setStockRequest(null),
               recipeId,
               openStockSection: changeStockSection,
