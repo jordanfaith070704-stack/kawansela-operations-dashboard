@@ -8,6 +8,7 @@ import { LiveSalesPanel } from "./live-sales-panel";
 import liveStyles from "./live-sales-panel.module.css";
 import { CoachCalculator } from "./coach-calculator";
 import { BusinessSalesExport } from "./business-sales-export";
+import { CoachTrendCharts } from "./coach-trend-charts";
 import type { StockSection } from "./operator-operations";
 import styles from "./operator-business-report.module.css";
 
@@ -555,6 +556,9 @@ export function OperatorBusinessReport({
       )}
       {tool && tool !== "hpp" && (
         <div className={styles.screen} key={tool}>
+          {tool === "menus" && (
+            <CoachTrendCharts key={locationId} locationId={locationId} />
+          )}
           {error ? (
             <div className={styles.panel} role="alert">
               Data belum bisa dimuat.{" "}
@@ -570,10 +574,12 @@ export function OperatorBusinessReport({
             <p role="status">Memuat data lokasi…</p>
           ) : (
             <>
-              <p className={styles.period}>
-                {tool === "stock" ? "Dasar saran" : "Periode"} ·{" "}
-                {dateRange(report.start, report.end)}
-              </p>
+              {tool !== "menus" && (
+                <p className={styles.period}>
+                  {tool === "stock" ? "Dasar saran" : "Periode"} ·{" "}
+                  {dateRange(report.start, report.end)}
+                </p>
+              )}
               {tool === "stock" && (
                 <StockAdvice
                   locationId={locationId}
@@ -592,7 +598,13 @@ export function OperatorBusinessReport({
               )}
               {tool === "menus" && (
                 <>
-                  <MenuReport report={report} onReceive={onReceive} />
+                  <details className={styles.export}>
+                    <summary>Bandingkan menu per minggu</summary>
+                    <p className={styles.period}>
+                      {dateRange(report.start, report.end)}
+                    </p>
+                    <MenuReport report={report} onReceive={onReceive} />
+                  </details>
                   {!sheetUrl && (
                     <BusinessSalesExport
                       locationId={locationId}

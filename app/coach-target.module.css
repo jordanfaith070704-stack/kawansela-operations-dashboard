@@ -1,0 +1,90 @@
+.target {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.target > p,
+.target > small {
+  color: #4f574a;
+}
+.basis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.basis button,
+.link {
+  border: 1px solid #ccc4b0;
+  min-height: 44px;
+  border-radius: 12px;
+  background: #fffaf2;
+  color: #285039;
+  font-weight: 700;
+}
+.basis button[aria-pressed="true"] {
+  background: #ffead8;
+  border-color: #bb592c;
+  color: #712f16;
+}
+.link {
+  padding: 4px 10px;
+}
+.menus {
+  display: grid;
+}
+.menus .menu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 68px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid #e2dccd;
+}
+.menu span,
+.averages div,
+.result div {
+  display: grid;
+  min-width: 0;
+}
+.menu input {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.menu small,
+.averages dt,
+.result small {
+  font-weight: 500;
+  font-size: 0.8rem;
+}
+.averages,
+.result {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.averages {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid #ded9c8;
+  padding-top: 12px;
+}
+.averages dd {
+  margin: 3px 0 0;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.result {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: 14px;
+  background: #244a35;
+  color: #fffaf3;
+  padding: 12px;
+}
+.result small {
+  color: #ede7d8;
+}
+.result strong {
+  line-height: 1.22;
+  font-size: clamp(1.05rem, 4.5vw, 1.45rem);
+  margin-top: 4px;
+}

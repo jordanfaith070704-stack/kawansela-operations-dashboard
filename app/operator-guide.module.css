@@ -141,3 +141,16 @@
   .actions { gap: 4px; }
   .actions button { padding-inline: 9px; }
 }
+
+.directoryLink {
+  justify-self: start;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

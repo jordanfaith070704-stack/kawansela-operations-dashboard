@@ -8,6 +8,7 @@ import { LocationWizard } from "./location-wizard";
 import { OperatorMenuPrices } from "./operator-menu-prices";
 import { OperatorHome } from "./operator-home";
 import { OperatorGuide } from "./operator-guide";
+import { guideForPage, PageHelp } from "./operator-feature-guide";
 import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator-register-navigation";
 import { OperatorRegisterScreen } from "./operator-register-screen";
 import { MasterOverview } from "./master-overview";
@@ -98,6 +99,7 @@ export function DashboardShell({
   const pageTitle = active === "Kawan Coach" && route.coachTool ? coachTools[route.coachTool].title
     : active === "Penjualan" ? "Laporan penjualan"
     : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
+  const help = !isMaster && locationId ? guideForPage(active, route.coachTool, stockSection === "supplies") : null;
   const backLabel = parent && !(active === "Harga jual" && editingPrice) ? backDestination(parent) : null;
 
   const navigate = useCallback((view: string) => {
@@ -208,6 +210,7 @@ export function DashboardShell({
             {isMaster && <div className={styles.kicker}>KAWANSELA MASTER</div>}
             <h1 ref={headingRef} tabIndex={-1} className={styles.title}>{pageTitle}</h1>
           </div>
+          {help && <PageHelp key={active + (help.lesson ?? "")} selection={help} />}
         </div>
         {!isMaster && locationId ? (
           <div hidden={active !== "Kasir"}>
@@ -251,7 +254,7 @@ export function DashboardShell({
         ) : !isMaster && active === "Kasir" ? null : !isMaster && active === "Pengaturan" ? (
           <OperatorRegisterSettings locationName={locationName} onNavigate={openChild} onSignOut={signOut} />
         ) : !isMaster && active === "Panduan operator" && operatorId ? (
-          <OperatorGuide operatorId={operatorId} pending={guidePending !== false} onLeave={leaveGuide}
+          <OperatorGuide operatorId={operatorId} pending={guidePending !== false} startOnboarding={!parent && Boolean(guidePending)} onLeave={leaveGuide}
             initialStockAction={route.guideStockAction} onOpenStockAction={openGuideStock} />
         ) : !isMaster && active === "Harga jual" && locationId ? (
           <OperatorMenuPrices locationId={locationId} onEditingChange={setEditingPrice} />

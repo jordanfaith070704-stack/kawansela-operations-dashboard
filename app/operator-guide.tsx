@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { OperatorGuideDemo } from "./operator-guide-demo";
+import { GuideDirectory } from "./operator-feature-guide";
 import styles from "./operator-guide.module.css";
 
 const steps = ["Siapkan stok dapur", "Catat penjualan", "Cek laporan dan tutup hari"];
@@ -11,14 +12,16 @@ type StockAction = "receive" | "production";
 type OperatorGuideProps = {
   operatorId: string;
   pending: boolean;
+  startOnboarding: boolean;
   initialStockAction?: StockAction;
   onOpenStockAction: (action: StockAction) => void;
   onLeave: (destination: "return" | "stock") => void;
 };
 
-export function OperatorGuide({ operatorId, pending, initialStockAction = "receive", onOpenStockAction, onLeave }: OperatorGuideProps) {
+export function OperatorGuide({ operatorId, pending, startOnboarding, initialStockAction, onOpenStockAction, onLeave }: OperatorGuideProps) {
+  const [showIntro, setShowIntro] = useState(startOnboarding || Boolean(initialStockAction));
   const [index, setIndex] = useState(0);
-  const [stockAction, setStockAction] = useState<StockAction>(initialStockAction);
+  const [stockAction, setStockAction] = useState<StockAction>(initialStockAction ?? "receive");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const submitting = useRef(false);
@@ -32,7 +35,7 @@ export function OperatorGuide({ operatorId, pending, initialStockAction = "recei
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
-  }, [index]);
+  }, [index, showIntro]);
 
   function changeStep(nextIndex: number) {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -59,6 +62,10 @@ export function OperatorGuide({ operatorId, pending, initialStockAction = "recei
       }
     }
     onLeave(destination);
+  }
+
+  if (!showIntro) {
+    return <GuideDirectory pending={pending} onIntro={() => setShowIntro(true)} />;
   }
 
   return (
@@ -105,6 +112,9 @@ export function OperatorGuide({ operatorId, pending, initialStockAction = "recei
           <button type="button" className={styles.primary} onClick={() => void leave("stock")} disabled={saving}>Buka stok</button>
         </> : <button type="button" className={styles.primary} disabled={saving} onClick={() => changeStep(index + 1)}>Lanjut</button>}
       </div>
+      <button type="button" className={styles.directoryLink} disabled={saving} onClick={() => setShowIntro(false)}>
+        Lihat panduan per fitur
+      </button>
     </section>
   );
 }

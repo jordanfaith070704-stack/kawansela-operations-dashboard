@@ -20,6 +20,7 @@ import type {
   Saved,
   Unit,
 } from "@/lib/coach-calculator";
+import { CoachTarget } from "./coach-target";
 import styles from "./coach-calculator.module.css";
 
 const rupiah = new Intl.NumberFormat("id-ID", {
@@ -102,6 +103,12 @@ function Editor({
   const [add, setAdd] = useState(false);
   const [mode, setMode] = useState<"cost" | "target">("cost");
   const totals = calculatePlan(plan);
+  const priceValue = inputNumber(plan.price);
+  const sliderMax = Math.max(
+    30000,
+    Math.ceil(Math.max(priceValue ?? 0, (totals.hpp ?? 0) * 1.75) / 10000) *
+      10000,
+  );
   const fieldsValid =
     plan.name.trim() &&
     totals.hpp !== null &&
@@ -193,30 +200,6 @@ function Editor({
 
   return (
     <fieldset disabled={saving} className={styles.editor}>
-      <label>
-        Mulai dari
-        <select value={source} onChange={(e) => select(e.target.value)}>
-          {saved.length > 0 && (
-            <optgroup label="Simulasi tersimpan">
-              {saved.map((s) => (
-                <option value={"s:" + s.id} key={s.id}>
-                  {s.plan.name} · tersimpan
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {data.menus.length > 0 && (
-            <optgroup label="Resep lokasi">
-              {data.menus.map((m) => (
-                <option key={m.id} value={"m:" + m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          <option value="new">Racikan baru</option>
-        </select>
-      </label>
       <div className={styles.mode} role="group" aria-label="Tampilan simulasi">
         <button
           type="button"
@@ -235,6 +218,30 @@ function Editor({
       </div>
       {mode === "cost" && (
         <>
+          <label>
+            Mulai dari
+            <select value={source} onChange={(e) => select(e.target.value)}>
+              {saved.length > 0 && (
+                <optgroup label="Simulasi tersimpan">
+                  {saved.map((s) => (
+                    <option value={"s:" + s.id} key={s.id}>
+                      {s.plan.name} · tersimpan
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {data.menus.length > 0 && (
+                <optgroup label="Resep lokasi">
+                  {data.menus.map((m) => (
+                    <option key={m.id} value={"m:" + m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <option value="new">Racikan baru</option>
+            </select>
+          </label>
           <dl className={styles.totals}>
             <div>
               <dt>HPP per gelas</dt>
@@ -242,53 +249,53 @@ function Editor({
             </div>
             <div>
               <dt>Margin per gelas</dt>
-              <dd>{format(totals.margin)}</dd>
+              <dd data-loss={totals.margin !== null && totals.margin < 0}>
+                {format(totals.margin)}
+              </dd>
             </div>
           </dl>
-          {totals.hpp !== null && Number(plan.price) > 0 && (
-            <div className={styles.costShare}>
-              <div>
-                <span>Porsi HPP dari harga jual</span>
-                <strong>
-                  {quantity.format(
-                    Math.round((totals.hpp / Number(plan.price)) * 100),
-                  )}
-                  %
-                </strong>
-              </div>
-              <div className={styles.costTrack} aria-hidden="true">
-                <i
-                  style={{
-                    width:
-                      Math.min(100, (totals.hpp / Number(plan.price)) * 100) +
-                      "%",
-                  }}
-                />
-              </div>
-            </div>
-          )}
           {totals.hpp === null && (
             <p>
               Lengkapi harga, isi kemasan, dan takaran tiap bahan untuk melihat
               HPP.
             </p>
           )}
-          <div className={styles.pair}>
-            <label>
-              Nama simulasi
-              <input
-                value={plan.name}
-                maxLength={80}
-                placeholder="Mis. Kopi susu"
-                onChange={(e) => update({ ...plan, name: e.target.value })}
-              />
-            </label>
+          <div className={styles.priceSlider}>
             <NumberField
               label="Harga jual per gelas (Rp)"
               value={plan.price}
               example="12000"
               onChange={(price) => update({ ...plan, price })}
             />
+            <div className={styles.rangeWrap}>
+              <input
+                id="coach-sim-price"
+                aria-label="Geser harga jual simulasi"
+                type="range"
+                min="0"
+                max={sliderMax}
+                step="500"
+                value={priceValue ?? 0}
+                aria-valuetext={format(priceValue)}
+                onChange={(event) =>
+                  update({ ...plan, price: event.target.value })
+                }
+              />
+              {totals.hpp !== null && (
+                <i
+                  aria-hidden="true"
+                  style={{
+                    left: `calc(10px + (100% - 20px) * ${Math.min(totals.hpp / sliderMax, 1)})`,
+                  }}
+                />
+              )}
+            </div>
+            <small>
+              {totals.hpp === null || !priceValue
+                ? "Geser untuk mencoba harga jual."
+                : `Penanda HPP · ${format(totals.hpp)} (${quantity.format(Math.round((100 * totals.hpp) / priceValue))}% dari harga jual).`}{" "}
+              Harga ini untuk simulasi.
+            </small>
           </div>
           <h3>Bahan dan kemasan per gelas</h3>
           <ul className={styles.lines}>
@@ -422,10 +429,28 @@ function Editor({
               + Tambah bahan atau kemasan
             </button>
           )}
+          <label>
+            Nama simulasi
+            <input
+              value={plan.name}
+              maxLength={80}
+              placeholder="Mis. Kopi susu"
+              onChange={(e) => update({ ...plan, name: e.target.value })}
+            />
+          </label>
         </>
       )}
       {mode === "target" && (
         <div className={styles.target}>
+          <CoachTarget
+            locationId={locationId}
+            data={data}
+            plan={plan}
+            saved={saved}
+            id={id}
+            onUpdate={update}
+          />
+          <h3>Target bulanan</h3>
           <NumberField
             label="Target bersih per bulan (Rp)"
             value={plan.goal}
@@ -502,25 +527,6 @@ function Editor({
             Masukkan biaya di luar HPP, seperti transportasi, sewa, dan biaya
             pembayaran.
           </p>
-          <div className={styles.goalResult} aria-live="polite">
-            {totals.daily !== null && totals.monthly !== null ? (
-              <>
-                <strong key={totals.daily}>
-                  {quantity.format(totals.daily)} gelas per hari
-                </strong>
-                <span>
-                  Minimal {quantity.format(totals.monthly)} gelas per bulan jika
-                  menjual menu ini dengan harga dan biaya di atas.
-                </span>
-              </>
-            ) : (
-              <span>
-                {totals.margin !== null && totals.margin <= 0
-                  ? "Harga jual perlu melebihi HPP agar target bisa tercapai."
-                  : "Isi HPP, harga jual, target, biaya usaha, dan hari jualan (1–31) untuk melihat target gelas."}
-              </span>
-            )}
-          </div>
         </div>
       )}
       <button

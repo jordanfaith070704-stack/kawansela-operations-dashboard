@@ -10,6 +10,9 @@ export type Ingredient = {
   used: string;
 };
 export type Plan = {
+  recipeId?: string;
+  targetBasis?: "actual" | "mix";
+  mixCounts?: Record<string, string>;
   name: string;
   price: string;
   expenses: string;
@@ -131,6 +134,7 @@ export function newPlan(data: CoachData, menu?: Menu): Plan {
   }
   if (!menu) lines.unshift(ingredient());
   return {
+    ...(menu && { recipeId: menu.id }),
     name: menu?.name ?? "",
     price: menu ? String(menu.price) : "",
     lines,
