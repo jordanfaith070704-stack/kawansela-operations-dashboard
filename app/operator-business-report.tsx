@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { coachTools, coachToolOrder, type CoachTool } from "./coach-tools";
+import { LiveDrinkStock } from "./live-drink-stock";
+import { LiveSalesPanel } from "./live-sales-panel";
+import liveStyles from "./live-sales-panel.module.css";
 import { CoachCalculator } from "./coach-calculator";
 import { BusinessSalesExport } from "./business-sales-export";
 import type { StockSection } from "./operator-operations";
@@ -83,39 +86,69 @@ function stockHeading(action: StockAction) {
 }
 
 function CoachHome({
+  locationId,
   report,
   error,
   onRetry,
   onOpenTool,
 }: {
+  locationId: string;
   report: BusinessReport | null;
   error: boolean;
   onRetry: () => void;
   onOpenTool: (tool: CoachTool) => void;
 }) {
+  const [today, setToday] = useState(true);
   return (
     <>
-      <section className={styles.hero} aria-label="Ringkasan penjualan">
-        <div className={styles.heroCopy}>
-          <span className={styles.heroLabel}>Penjualan 7 hari terakhir</span>
-          <div className={styles.heroAmount}>
-            {report ? amount.format(report.cups) : "—"} <span>gelas</span>
+      <div
+        className={liveStyles.periodSwitch}
+        role="group"
+        aria-label="Periode penjualan"
+      >
+        <button
+          type="button"
+          aria-pressed={today}
+          onClick={() => setToday(true)}
+        >
+          Hari ini
+        </button>
+        <button
+          type="button"
+          aria-pressed={!today}
+          onClick={() => setToday(false)}
+        >
+          7 hari terakhir
+        </button>
+      </div>
+      {today ? (
+        <LiveSalesPanel
+          locationId={locationId}
+          onStock={() => onOpenTool("stock")}
+        />
+      ) : (
+        <section className={styles.hero} aria-label="Ringkasan penjualan">
+          <div className={styles.heroCopy}>
+            <span className={styles.heroLabel}>Penjualan 7 hari terakhir</span>
+            <div className={styles.heroAmount}>
+              {report ? amount.format(report.cups) : "—"} <span>gelas</span>
+            </div>
+            {report ? (
+              <>
+                <strong>{money.format(report.revenue)}</strong>
+                <small>{dateRange(report.start, report.end)}</small>
+              </>
+            ) : (
+              <small role="status">
+                {error ? "Ringkasan belum tersedia." : "Memuat penjualan…"}
+              </small>
+            )}
           </div>
-          {report ? (
-            <>
-              <strong>{money.format(report.revenue)}</strong>
-              <small>{dateRange(report.start, report.end)}</small>
-            </>
-          ) : (
-            <small role="status">
-              {error ? "Ringkasan belum tersedia." : "Memuat penjualan…"}
-            </small>
-          )}
-        </div>
-        <div className={styles.cupScene} aria-hidden="true">
-          <img src="/menu/americano.webp" width="132" height="132" alt="" />
-        </div>
-      </section>
+          <div className={styles.cupScene} aria-hidden="true">
+            <img src="/menu/americano.webp" width="132" height="132" alt="" />
+          </div>
+        </section>
+      )}
       <nav className={styles.toolGrid} aria-label="Fitur Kawan Coach">
         {coachToolOrder.map((tool) => (
           <button
@@ -138,7 +171,7 @@ function CoachHome({
           </button>
         ))}
       </nav>
-      {error && (
+      {!today && error && (
         <button type="button" className={styles.secondary} onClick={onRetry}>
           Muat ulang ringkasan
         </button>
@@ -148,10 +181,12 @@ function CoachHome({
 }
 
 function StockAdvice({
+  locationId,
   report,
   onOpenStock,
   onReceive,
 }: {
+  locationId: string;
   report: BusinessReport;
   onOpenStock?: (section: StockSection) => void;
   onReceive?: () => void;
@@ -210,17 +245,7 @@ function StockAdvice({
           </button>
         )}
       </section>
-      <section className={styles.panel}>
-        <h2>Minuman yang sudah dibuat</h2>
-        <ul className={styles.stockList}>
-          {report.menus.map((menu) => (
-            <li key={menu.id}>
-              <span>{menu.name}</span>
-              <strong>{amount.format(menu.readyCups)} gelas</strong>
-            </li>
-          ))}
-        </ul>
-        {!report.menus.length && <p>Belum ada menu aktif di lokasi ini.</p>}
+      <LiveDrinkStock locationId={locationId}>
         {onOpenStock && (
           <button
             type="button"
@@ -230,7 +255,7 @@ function StockAdvice({
             Lihat stok minuman
           </button>
         )}
-      </section>
+      </LiveDrinkStock>
     </>
   );
 }
@@ -516,6 +541,7 @@ export function OperatorBusinessReport({
     <div className={styles.wrap}>
       {!tool && (
         <CoachHome
+          locationId={locationId}
           report={report}
           error={error}
           onRetry={retry}
@@ -550,6 +576,7 @@ export function OperatorBusinessReport({
               </p>
               {tool === "stock" && (
                 <StockAdvice
+                  locationId={locationId}
                   report={report}
                   onOpenStock={onOpenStock}
                   onReceive={onReceive}

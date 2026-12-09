@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { OperatorActions, type StockCountPlan } from "./operator-actions";
 import { OperatorCashDay } from "./operator-cash-day";
+import { LiveDrinkStock } from "./live-drink-stock";
 import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-home.module.css";
 
@@ -375,21 +376,22 @@ export function OperatorOperations({
     : preparedBatches.filter((batch) => batch.expired).length;
   const totalReadyBatches = drinkStock?.reduce((sum, stock) => sum + Number(stock.batch_count), 0);
   const refresh = () => setReloadKey((key) => key + 1);
-  const productionStock = (
-    <OperatorDrinkStock stock={drinkStock} unavailable={drinkStockError}>
-      {recipeVersions.length > 0 ? (
-        <OperatorActions
-          locationId={locationId}
-          recipeVersions={recipeVersions}
-          visibleKinds={["production"]}
-          requestedAction={view === "Stok" && navigation?.requestedAction === "production" ? "production" : undefined}
-          onActionOpened={navigation?.onActionOpened}
-          onCommitted={refresh}
-        />
-      ) : !loading && navigation?.requestedAction === "production" ? (
-        <p className={styles.homeSecondaryNote} role="status">Hubungi Master untuk mengaktifkan resep sebelum mencatat produksi.</p>
-      ) : null}
-    </OperatorDrinkStock>
+  const productionAction = recipeVersions.length > 0 ? (
+    <OperatorActions
+      locationId={locationId}
+      recipeVersions={recipeVersions}
+      visibleKinds={["production"]}
+      requestedAction={view === "Stok" && navigation?.requestedAction === "production" ? "production" : undefined}
+      onActionOpened={navigation?.onActionOpened}
+      onCommitted={refresh}
+    />
+  ) : !loading && navigation?.requestedAction === "production" ? (
+    <p className={styles.homeSecondaryNote} role="status">Hubungi Master untuk mengaktifkan resep sebelum mencatat produksi.</p>
+  ) : null;
+  const productionStock = view === "Stok" ? (
+    <LiveDrinkStock locationId={locationId} revision={reloadKey}>{productionAction}</LiveDrinkStock>
+  ) : (
+    <OperatorDrinkStock stock={drinkStock} unavailable={drinkStockError}>{productionAction}</OperatorDrinkStock>
   );
   const recipesButton = navigation ? (
     <button className={styles.taskButton} type="button" onClick={() => navigation.openView("Resep")}>
