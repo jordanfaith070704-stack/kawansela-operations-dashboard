@@ -1,0 +1,203 @@
+.card {
+  border: 1px solid var(--line, #d9cdb8);
+  border-left: 4px solid var(--brand, #ff7024);
+  border-radius: 14px;
+  background: var(--paper, #fffaf4);
+  padding: 6px clamp(13px, 3vw, 22px);
+  min-width: 0;
+  color: var(--ink, #172016);
+}
+.card > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  min-height: 62px;
+  cursor: pointer;
+  list-style: none;
+}
+.card > summary::-webkit-details-marker {
+  display: none;
+}
+.card > summary::after {
+  content: "+";
+  font-size: 22px;
+}
+.card[open] > summary::after {
+  content: "−";
+}
+.card > summary strong,
+.card > summary small {
+  display: block;
+}
+.card > summary strong {
+  font-size: 18px;
+  color: var(--green, #234d35);
+}
+.card > summary small {
+  font-size: 14px;
+  color: var(--muted, #5e5c53);
+  margin: 3px 0;
+  font-weight: normal;
+}
+.editor {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 0;
+  border: 0;
+  margin: 0;
+}
+.editor h3,
+.editor p,
+.totals,
+.lines {
+  margin: 0;
+}
+.editor h3 {
+  font-size: 16px;
+}
+.editor label {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.editor input,
+.editor select {
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  color: inherit;
+  background: white;
+  border: 1px solid #adab9f;
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.editor button {
+  cursor: pointer;
+  font: inherit;
+}
+.editor p,
+.goalResult span {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pair,
+.totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.lines {
+  list-style: none;
+  padding: 0;
+}
+.lines li {
+  border-top: 1px solid var(--line, #dedbd1);
+}
+.lineHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border: 0;
+  background: transparent;
+  min-height: 46px;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+.lineHeader small {
+  display: block;
+  color: var(--muted, #5e5c53);
+  font-size: 13px;
+}
+.lineHeader b {
+  padding-left: 6px;
+}
+.lineFields,
+.target[open] {
+  display: grid;
+  gap: 12px;
+}
+.lineFields {
+  padding: 5px 0 16px;
+}
+.secondary,
+.save,
+.textButton {
+  justify-self: start;
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 9px 13px;
+  font-weight: 700;
+}
+.secondary {
+  border: 1px solid var(--green, #234d35);
+  background: transparent;
+  color: var(--green, #234d35);
+}
+.textButton {
+  background: transparent;
+  color: var(--green, #234d35);
+  border: 0;
+  text-decoration: underline;
+  padding-left: 0;
+}
+.save {
+  border: 1px solid var(--ink, #172016);
+  background: var(--brand, #ff7024);
+  color: #141710;
+}
+.save:disabled,
+.secondary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.totals,
+.goalResult {
+  padding: 14px;
+  background: #e8eee6;
+  border-radius: 10px;
+  color: #193d28;
+}
+.totals dt {
+  font-size: 13px;
+}
+.totals dd {
+  font-size: 20px;
+  font-weight: 750;
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.target {
+  border-top: 1px solid var(--line, #dedbd1);
+}
+.target summary {
+  cursor: pointer;
+  color: var(--green, #234d35);
+}
+.target a {
+  color: inherit;
+}
+.goalResult strong,
+.goalResult span {
+  display: block;
+}
+.goalResult strong {
+  font-size: 20px;
+  margin-bottom: 4px;
+}
+@media (max-width: 365px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -14,6 +14,7 @@ const tabs = [
   { view: "Kasir", label: "Kasir", icon: "M5 3h13v8H5z M4 13h14l3 5v3H3v-3z M8 17h3 M15 17h2" },
   { view: "Stok", label: "Stok", icon: "m3 7 9-4 9 4-9 4Z M3 7v10l9 4 9-4V7 M12 11v10" },
   { view: "Penjualan", label: "Laporan", icon: "M6 3h12v18l-3-2-3 2-3-2-3 2Z M9 7h6 M9 11h6 M9 15h3" },
+  { view: "Kawan Coach", label: "Kawan Coach", icon: "M3 17V6l9-3 9 3v11l-9-3z M12 3v11 M5 20l7-3 7 3" },
   { view: "Pengaturan", label: "Pengaturan", icon: "M4 7h8m4 0h4M4 12h4m4 0h8M4 17h9m4 0h3M12 5v4m-4 1v4m5 1v4" },
 ] as const;
 

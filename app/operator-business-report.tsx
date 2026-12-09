@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { CoachCalculator } from "./coach-calculator";
 import { BusinessSalesExport } from "./business-sales-export";
 import type { StockSection } from "./operator-operations";
 import styles from "./operator-business-report.module.css";
@@ -199,18 +200,18 @@ export function OperatorBusinessReport({ locationId, onOpenStock, onReceive, sho
 }) {
   const [attempt, setAttempt] = useState(0);
   const { report, error } = useBusinessReport(locationId, attempt);
-  if (error) return <div className={styles.panel} role="alert"><p>Saran usaha belum bisa dimuat.</p>
-    <button type="button" className={styles.retry} onClick={() => setAttempt(value => value + 1)}>Coba lagi</button>
-  </div>;
-  if (!report) return <p className={styles.period} role="status">Memuat saran usaha…</p>;
-
   return (
     <div className={styles.wrap}>
-      <p className={styles.period}>Penjualan 7 hari terakhir · {dateRange(report.start, report.end)}</p>
-      <StockAdvice report={report} onOpenStock={onOpenStock} />
-      <ProfitAdvice report={report} />
-      <MenuReport report={report} onReceive={onReceive} />
-      {showSalesExport && <BusinessSalesExport locationId={locationId} end={report.end} />}
+      <CoachCalculator key={locationId} locationId={locationId} />
+      {error ? <div className={styles.panel} role="alert"><p>Saran usaha belum bisa dimuat.</p>
+        <button type="button" className={styles.retry} onClick={() => setAttempt(value => value + 1)}>Coba lagi</button>
+      </div> : !report ? <p className={styles.period} role="status">Memuat saran usaha…</p> : <>
+        <p className={styles.period}>Penjualan 7 hari terakhir · {dateRange(report.start, report.end)}</p>
+        <StockAdvice report={report} onOpenStock={onOpenStock} />
+        <ProfitAdvice report={report} />
+        <MenuReport report={report} onReceive={onReceive} />
+        {showSalesExport && <BusinessSalesExport locationId={locationId} end={report.end} />}
+      </>}
     </div>
   );
 }

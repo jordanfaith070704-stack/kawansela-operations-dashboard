@@ -63,12 +63,13 @@ const masterSections = {
   Lokasi: "PENGATURAN LOKASI",
   Katalog: "RESEP, BAHAN & KEMASAN",
   "Laporan & Audit": "LAPORAN & AUDIT",
+  "Kawan Coach": "KAWAN COACH",
   "Pengaturan Akun": "PENGATURAN AKUN",
 };
 const masterNav = Object.keys(masterSections) as Array<keyof typeof masterSections>;
 const masterMobileLabels = {
   Ringkasan: "Ringkasan", Lokasi: "Gerobak", Katalog: "Katalog",
-  "Laporan & Audit": "Laporan", "Pengaturan Akun": "Akun",
+  "Laporan & Audit": "Laporan", "Kawan Coach": "Kawan Coach", "Pengaturan Akun": "Akun",
 };
 
 export function DashboardShell({
@@ -93,7 +94,6 @@ export function DashboardShell({
   const previousRoute = useRef(route);
   const pageTitle = active === "Penjualan" ? "Laporan penjualan"
     : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
-  const masterTab = active === "Edukasi usaha" ? "Laporan & Audit" : active;
   const backLabel = parent && !(active === "Harga jual" && editingPrice) ? backDestination(parent) : null;
 
   const navigate = useCallback((view: string) => {
@@ -171,8 +171,8 @@ export function DashboardShell({
             <button
               key={item}
               type="button"
-              aria-pressed={item === masterTab}
-              className={`${styles.navButton} ${item === masterTab ? styles.navButtonActive : ""}`}
+              aria-pressed={item === active}
+              className={`${styles.navButton} ${item === active ? styles.navButtonActive : ""}`}
               onClick={() => navigate(item)}
             >
               {item}
@@ -188,14 +188,14 @@ export function DashboardShell({
       </header>
       {isMaster ? (
         <div className={styles.context} aria-label="Konteks halaman">
-          <span className="active">{masterSections[masterTab as keyof typeof masterSections]}</span>
+          <span className="active">{masterSections[active as keyof typeof masterSections]}</span>
           <span>{locationMeta}</span>
         </div>
       ) : null}
       <main className={styles.main}>
         <div className={styles.pageBar}>
           <div>
-            {(!isMaster || active === "Edukasi usaha") && backLabel ? (
+            {!isMaster && backLabel ? (
               <button className={styles.operatorBack} type="button" onClick={goBack}>
                 <span aria-hidden="true">←</span>
                 Kembali ke {backLabel}
@@ -227,8 +227,8 @@ export function DashboardShell({
         ) : isMaster && active === "Katalog" ? (
           <MasterCatalog key={route.masterCatalog ?? "recipes"} initialTab={route.masterCatalog ?? "recipes"} onBack={parent ? goBack : undefined} />
         ) : isMaster && active === "Laporan & Audit" ? (
-          <MasterReports onOpenBusiness={() => openChild("Edukasi usaha")} onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
-        ) : isMaster && active === "Edukasi usaha" ? (
+          <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
+        ) : isMaster && active === "Kawan Coach" ? (
           <MasterBusinessReport />
         ) : isMaster && active === "Lokasi" ? (
           <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId} initialSection={route.masterCartSection} closeDate={route.masterCloseDate}
@@ -254,8 +254,8 @@ export function DashboardShell({
         ) : !isMaster && active === "Hari Ini" && locationId ? (
           <OperatorHome locationId={locationId} onNavigate={openChild} />
         ) : !isMaster && active === "Penjualan" && locationId ? (
-          <SalesView locationId={locationId} onOpenBusiness={() => openChild("Edukasi usaha")} />
-        ) : !isMaster && active === "Edukasi usaha" && locationId ? (
+          <SalesView locationId={locationId} />
+        ) : !isMaster && active === "Kawan Coach" && locationId ? (
           <OperatorBusinessReport key={locationId} locationId={locationId}
             onOpenStock={(stockSection) => openChild("Stok", { stockSection })} onReceive={() => openGuideStock("receive")} />
         ) : !isMaster &&
@@ -279,7 +279,7 @@ export function DashboardShell({
       {isMaster && (
         <nav className={styles.mobileNav} aria-label="Navigasi Master">
           {masterNav.map((item) => (
-            <button key={item} type="button" aria-current={item === masterTab ? "page" : undefined} onClick={() => navigate(item)}>
+            <button key={item} type="button" aria-current={item === active ? "page" : undefined} onClick={() => navigate(item)}>
               {masterMobileLabels[item]}
             </button>
           ))}

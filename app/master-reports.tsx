@@ -18,7 +18,7 @@ type AuditRow = {
   payment_method: string | null;
 };
 
-export function MasterReports({ onOpenCart, onOpenBusiness }: { onOpenCart: (locationId: string) => void; onOpenBusiness: () => void }) {
+export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string) => void }) {
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -67,10 +67,6 @@ export function MasterReports({ onOpenCart, onOpenBusiness }: { onOpenCart: (loc
 
   return (
     <div className={styles.wrap}>
-      <button type="button" className={styles.sheetLink} onClick={onOpenBusiness}>
-        <span><strong>Edukasi usaha</strong><small>Saran per lokasi dan spreadsheet penjualan.</small></span>
-        <span aria-hidden="true">→</span>
-      </button>
       <SalesView locationId={null} master onOpenCart={onOpenCart} />
 
       <details className={styles.auditDetails} onToggle={(event) => setOpen(event.currentTarget.open)}>

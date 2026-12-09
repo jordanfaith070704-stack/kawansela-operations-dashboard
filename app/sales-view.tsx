@@ -390,7 +390,6 @@ type SalesViewProps = {
   initialHistoryOpen?: boolean;
   initialReceiptDate?: string;
   onOpenCart?: (locationId: string) => void;
-  onOpenBusiness?: () => void;
 };
 
 export function SalesView(props: SalesViewProps) {
@@ -400,7 +399,7 @@ export function SalesView(props: SalesViewProps) {
   return <PeriodSalesReport {...props} />;
 }
 
-function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = false, onOpenCart, onOpenBusiness }: SalesViewProps) {
+function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = false, onOpenCart }: SalesViewProps) {
   const [rows, setRows] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -844,10 +843,6 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         </div>
         {salesMetrics}
         {reportWarning}
-        {onOpenBusiness && <button className={styles.businessEntry} type="button" onClick={onOpenBusiness}>
-          <span><strong>Edukasi usaha</strong><small>Saran stok, HPP, dan laba minggu ini</small></span>
-          <span aria-hidden="true">→</span>
-        </button>}
         <article className={styles.panel}>
           <h2>Menu terlaris</h2>
           <p className={styles.sub}>Diurutkan dari jumlah gelas terjual setelah pengembalian dana.</p>

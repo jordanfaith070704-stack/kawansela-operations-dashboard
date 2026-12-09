@@ -198,8 +198,3 @@
 .receiptLookup { display: grid; gap: 8px; margin: 0 0 14px; }
 .receiptLookup > button { min-height: 44px; justify-self: start; border: 1px solid var(--sales-line); border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 700; color: var(--sales-olive); background: var(--sales-paper); overflow-wrap: anywhere; }
 .receiptLookup > p { margin: 0; color: var(--sales-muted); font-size: 14px; }
-
-.businessEntry { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border: 1px solid var(--sales-line); border-left: 4px solid var(--sales-orange); border-radius: 14px; background: var(--sales-paper); color: var(--sales-olive); text-align: left; }
-.businessEntry strong, .businessEntry small { display: block; }
-.businessEntry small { margin-top: 2px; color: var(--sales-muted); font-size: 14px; }
-.businessEntry > span:last-child { font-size: 22px; }
