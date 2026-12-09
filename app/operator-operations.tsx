@@ -181,6 +181,7 @@ export function OperatorOperations({
   const [countPlan, setCountPlan] = useState<StockCountPlan | null>(null);
   const loadedLocation = useRef("");
   const [cashDay, setCashDay] = useState<CashDaySummary | null>(null);
+  const [showCashLedger, setShowCashLedger] = useState(false);
   const [closeError, setCloseError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -740,7 +741,6 @@ export function OperatorOperations({
     </article></div>;
     return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk gerobakmu.</div>:null}</article></div>;
   }
-  const today = drinkClosePlan ? new Date(drinkClosePlan.business_date + "T12:00:00Z").toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "UTC" }) : "—";
   const savedCashDay = cashDay?.day_id && cashDay.opening_cash !== null ? {
     businessDate: cashDay.business_date,
     timezone: cashDay.timezone,
@@ -753,13 +753,14 @@ export function OperatorOperations({
     : closeStatus.invalidated ? `${closeStatus.invalidationReason ?? "Ada transaksi baru setelah penutupan."} Hubungi admin untuk meninjau ulang.`
     : todayPayments.otherCount ? `${todayPayments.otherCount} baris pembayaran lain (${rupiah.format(todayPayments.other)}) belum termasuk tunai atau QRIS. Minta admin memeriksa pembayaran tersebut.`
     : closeStatus.closed ? "Penutupan hari ini sudah tercatat."
-    : !cashDay?.is_open ? "Mulai hari dan simpan modal awal terlebih dahulu."
     : "";
   const reviewRequired = loading || closeError || closeStatus.invalidated || todayPayments.otherCount > 0;
-  const cashEstimate = savedCashDay ? savedCashDay.openingCash + todayPayments.cash + savedCashDay.incomeTotal - savedCashDay.expenseTotal : null;
+  const closeDate = drinkClosePlan && new Date(drinkClosePlan.business_date + "T12:00:00Z")
+    .toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "UTC" });
   return (
     <div className={styles.wrap}>
-      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Lihat hasilnya di detail pemeriksaan.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : <p>Hitung sisa gelas setiap minuman, lalu cocokkan tunai dan QRIS.</p>}
+      {closeDate && <time dateTime={drinkClosePlan?.business_date}>{closeDate}</time>}
+      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Hasil stok minuman dan kas tersimpan di bawah.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : null}
       {!closeBlockedReason && drinkClosePlan ? <OperatorActions
         locationId={locationId}
         recipeVersions={[]}
@@ -770,26 +771,35 @@ export function OperatorOperations({
         visibleKinds={["close"]}
         onCommitted={refresh}
       /> : null}
-      {drinkClosePlan?.closed && <article className={styles.panel} aria-label="Rekonsiliasi stok minuman">
-        <h3>Rekonsiliasi stok minuman</h3>
+      {drinkClosePlan?.closed && <article className={styles.panel} aria-label="Sisa minuman jadi">
+        <h3>Sisa minuman jadi</h3>
         {drinkClosePlan.recorded ? drinkClosePlan.drinks.length ? drinkClosePlan.drinks.map(drink => (
           <div className={styles.row} key={drink.recipe_id}>
-            <div><strong>{drink.name}</strong><small>Seharusnya {quantity.format(drink.expected_cups)} gelas</small></div>
-            <div className={styles.quantity}><strong>Sisa fisik {quantity.format(drink.actual_cups!)} gelas</strong>
-              <small>{drink.variance_cups ? `Selisih ${drink.variance_cups > 0 ? "+" : ""}${quantity.format(drink.variance_cups)} gelas` : "Sesuai"}</small>
+            <div><strong>{drink.name}</strong><small>Seharusnya {quantity.format(drink.expected_cups)} porsi</small></div>
+            <div className={styles.quantity}><strong>Sisa {quantity.format(drink.actual_cups!)} porsi</strong>
+              <small>{drink.variance_cups ? `Selisih ${drink.variance_cups > 0 ? "+" : ""}${quantity.format(drink.variance_cups)} porsi` : "Sesuai"}</small>
             </div>
-          </div>)) : <p>Tidak ada sisa minuman saat diperiksa.</p> : <p>Jumlah gelas belum dicatat pada penutupan lama ini.</p>}
+          </div>)) : <p>Tidak ada sisa minuman saat diperiksa.</p> : <p>Sisa minuman belum dicatat pada penutupan lama ini.</p>}
       </article>}
-      <OperatorCashDay key={`${locationId}-${closeStatus.closed ? "closed" : "open"}`} locationId={locationId} onCommitted={refresh} />
-      <details className={styles.panel}>
-        <summary>Detail pemeriksaan</summary>
-        <p>{today}</p>
-        <div className={styles.row}><div><strong>Penjualan hari ini</strong><small>{loading ? "Memuat…" : closeError ? "Belum dapat dipastikan" : `${closeStatus.sales} baris penjualan tercatat`}</small></div><span className={styles.state}>{loading ? "MEMUAT" : closeError ? "PERIKSA" : "TERCATAT"}</span></div>
-        <div className={styles.row}><div><strong>Penutupan</strong><small>Tunai dan QRIS diperiksa terpisah.</small></div><span className={styles.state}>{loading ? "MEMUAT" : closeStatus.invalidated ? "TINJAU ULANG" : closeStatus.reconciled ? "TERCATAT" : "BELUM"}</span></div>
-        {savedCashDay ? <><div className={styles.row}><strong>Modal awal</strong><span>{rupiah.format(savedCashDay.openingCash)}</span></div><div className={styles.row}><strong>Kas masuk lain</strong><span>{rupiah.format(savedCashDay.incomeTotal)}</span></div><div className={styles.row}><strong>Pengeluaran kas</strong><span>{rupiah.format(savedCashDay.expenseTotal)}</span></div></> : null}
-        <div className={styles.row}><div><strong>Tunai</strong><small>{closeError || loading ? "Belum dapat dipastikan" : closeStatus.reconciled && !closeStatus.invalidated ? `Seharusnya ${rupiah.format(closeStatus.expectedCash)}` : cashEstimate !== null ? `Perkiraan ${rupiah.format(cashEstimate)} sebelum refund penutupan` : `Penjualan tercatat ${rupiah.format(todayPayments.cash)}`}</small><small>Aktual {closeStatus.actualCash === null ? "belum diisi" : rupiah.format(closeStatus.actualCash)}</small></div><div className={styles.quantity}><strong>{closeStatus.cashVariance === null || reviewRequired ? "—" : rupiah.format(closeStatus.cashVariance)}</strong><small>{closeStatus.invalidated ? "Perlu ditinjau ulang" : "Selisih tunai"}</small></div></div>
-        <div className={styles.row}><div><strong>QRIS</strong><small>{closeError || loading ? "Belum dapat dipastikan" : `Penjualan tercatat ${rupiah.format(closeStatus.reconciled && !closeStatus.invalidated ? closeStatus.expectedQris : todayPayments.qris)}`}</small><small>Aktual {closeStatus.actualQris === null ? "belum diisi" : rupiah.format(closeStatus.actualQris)}</small></div><div className={styles.quantity}><strong>{closeStatus.qrisVariance === null || reviewRequired ? "—" : rupiah.format(closeStatus.qrisVariance)}</strong><small>Selisih QRIS</small></div></div>
-      </details>
+      {drinkClosePlan?.closed && <article className={styles.panel} aria-label="Rekonsiliasi kas">
+        <h3>Tunai &amp; QRIS</h3>
+        {[
+          { name: "Tunai", expected: closeStatus.expectedCash, actual: closeStatus.actualCash, variance: closeStatus.cashVariance },
+          { name: "QRIS", expected: closeStatus.expectedQris, actual: closeStatus.actualQris, variance: closeStatus.qrisVariance },
+        ].map(payment => (
+          <div key={payment.name} className={styles.row}>
+            <div><strong>{payment.name}</strong><small>Seharusnya {rupiah.format(payment.expected)}</small>
+              <small>Aktual {payment.actual === null ? "belum diisi" : rupiah.format(payment.actual)}</small></div>
+            <div className={styles.quantity}><strong>{payment.variance === null || reviewRequired ? "—" : rupiah.format(payment.variance)}</strong>
+              <small>{closeStatus.invalidated ? "Perlu ditinjau ulang" : `Selisih ${payment.name === "Tunai" ? "tunai" : "QRIS"}`}</small></div>
+          </div>
+        ))}
+      </article>}
+      {!loading && !closeError && <details className={styles.panel} onToggle={event => setShowCashLedger(event.currentTarget.open)}>
+        <summary>Catatan kas hari ini</summary>
+        <p>{quantity.format(closeStatus.sales)} baris penjualan tercatat hari ini.</p>
+        {showCashLedger && <OperatorCashDay key={locationId} locationId={locationId} onCommitted={refresh} />}
+      </details>}
     </div>
   );
 }

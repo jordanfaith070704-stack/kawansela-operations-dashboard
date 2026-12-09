@@ -2,6 +2,7 @@ export type CloseDrink = {
   recipe_id: string;
   name: string;
   expected_cups: number;
+  portions_per_batch?: number | null;
   actual_cups: number | null;
   variance_cups: number | null;
 };

@@ -408,6 +408,8 @@ export function OperatorActions({
   const [businessDate, setBusinessDate] = useState(() => localBusinessDate());
   const [closeSnapshot, setCloseSnapshot] = useState<DrinkClosePlan | null>(null);
   const [drinkValues, setDrinkValues] = useState<Record<string, string>>({});
+  const closeSection = useRef<"drinks" | "cash">("drinks");
+  const [openingEntered, setOpeningEntered] = useState(false);
   const [noDrinksChecked, setNoDrinksChecked] = useState(false);
   const closeAttempt = useRef<{ signature: string; requestId: string } | null>(null);
   const drinkCounts = countedDrinks(closeSnapshot, drinkValues, noDrinksChecked);
@@ -498,6 +500,7 @@ export function OperatorActions({
       : kind === "adjust_ingredient" && ingredientItems.length === 1 ? ingredientItems[0] : null);
     setWasteTarget("inventory");
     if (kind === "close") {
+      setOpeningEntered(Boolean(cashDay));
       setCloseSnapshot(drinkClosePlan ?? null);
       setDrinkValues({});
       setNoDrinksChecked(false);
@@ -506,6 +509,12 @@ export function OperatorActions({
     setReconciliationValues({ opening: cashDay?.openingCash ?? 0, cash: 0, qris: 0, other: 0, refund: 0 });
     setReconciliationEntered({ cash: false, qris: false });
     setActive(kind);
+  }
+
+  function focusCloseSection(section: "drinks" | "cash") {
+    const heading = dialogRef.current?.querySelector<HTMLElement>(`[data-close-section="${section}"]`);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
   }
 
   function closeAction() {
@@ -533,7 +542,8 @@ export function OperatorActions({
     if (active) {
       if (!dialog.open) dialog.showModal();
       const frame = window.requestAnimationFrame(() => {
-        dialogTitleRef.current?.focus();
+        if (active === "close" && closeSection.current === "cash") focusCloseSection("cash");
+        else dialogTitleRef.current?.focus();
       });
       return () => window.cancelAnimationFrame(frame);
     }
@@ -732,7 +742,7 @@ export function OperatorActions({
         }
       } else if (action.kind === "close_day") {
         if (message.includes("drink stock changed") || message.includes("drink menu changed")) {
-          userMessage = "Stok minuman berubah. Buka kembali Tutup hari dan periksa sisa gelas terbaru.";
+          userMessage = "Stok minuman berubah. Buka kembali Tutup hari dan periksa sisa porsi terbaru.";
           setActive(null);
           try { await onCommitted?.(); } catch { /* The next open reads a fresh plan. */ }
         } else if (message.includes("already closed") || message.includes("day is closed") || message.includes("already used")) {
@@ -749,7 +759,7 @@ export function OperatorActions({
           setActive(null);
           try { await onCommitted?.(); } catch { /* The next open refreshes the day. */ }
         } else if (message.includes("invalid drink count")) {
-          userMessage = "Periksa sisa setiap menu. Gunakan jumlah gelas utuh, termasuk 0 jika habis.";
+          userMessage = "Periksa sisa setiap menu. Gunakan jumlah porsi utuh, termasuk 0 jika habis.";
         } else if (message.includes("not authorized")) {
           userMessage = "Akses lokasi berubah. Masuk kembali untuk memeriksa Tutup Hari.";
         } else {
@@ -1017,7 +1027,7 @@ export function OperatorActions({
       "cashRefund",
     ].map(readMoney);
     if (!drinkCounts || !closeSnapshot || closeSnapshot.business_date !== businessDate) {
-      setFeedback({ tone: "error", message: "Periksa sisa minuman di dapur. Isi jumlah gelas untuk setiap menu, termasuk 0 jika habis." });
+      setFeedback({ tone: "error", message: "Periksa sisa minuman di dapur. Isi jumlah porsi untuk setiap menu, termasuk 0 jika habis." });
       return;
     }
     const activeDate = localBusinessDate(cashDay?.timezone ?? closeSnapshot.timezone);
@@ -1092,7 +1102,17 @@ export function OperatorActions({
         </div>
       ) : null}
       <div className={`${styles.grid} ${visibleKinds.length === 1 ? styles.singleAction : ""}`}>
-        {visibleKinds.map((kind) => (
+        {visibleKinds.map((kind) => kind === "close" && drinkClosePlan ? (
+          <div key={kind} className={styles.closeChoices}>
+            <button type="button" data-kind="close" className={styles.closeChoice} onClick={() => { closeSection.current = "drinks"; openAction("close"); }}>
+              <strong>Sisa minuman jadi</strong>
+              <span>{drinkClosePlan.drinks.length ? "Stok sistem · " + drinkClosePlan.drinks.slice(0, 2).map(d => `${d.name} · ${d.expected_cups} porsi`).join(" / ") : "Periksa sisa minuman di dapur"}{drinkClosePlan.drinks.length > 2 ? ` / +${drinkClosePlan.drinks.length - 2} menu` : ""}</span>
+            </button>
+            <button type="button" className={styles.closeChoice} onClick={() => { closeSection.current = "cash"; openAction("close"); }}>
+              <strong>Tunai &amp; QRIS</strong><span>Cocokkan uang di laci dan pembayaran QRIS</span>
+            </button>
+          </div>
+        ) : (
           <button className={styles.card} data-kind={kind} type="button" key={kind} onClick={() => openAction(kind)} disabled={
             (kind === "production" && !recipeVersions.length) ||
             (kind === "discard" && !preparedBatches.length) ||
@@ -1352,47 +1372,58 @@ export function OperatorActions({
                     {new Date(businessDate + "T12:00:00Z").toLocaleDateString("id-ID", { dateStyle: "long", timeZone: "UTC" })}
                   </time></p>
                   <div className={styles.closeDrinks}>
-                    <h4>Rekonsiliasi stok minuman</h4>
-                    <p className={styles.help}>Isi sisa fisik per menu dalam gelas penuh. Kalau habis, isi 0.</p>
+                    <h4 tabIndex={-1} data-close-section="drinks">Sisa minuman jadi</h4>
+                    <p className={styles.help}>Periksa minuman yang sudah diracik di wadah. Isi berapa porsi penuh yang masih bisa dituang dari setiap menu. Kalau habis, isi 0.</p>
                     {closeSnapshot?.drinks.map(drink => {
                       const value = drinkValues[drink.recipe_id] ?? "";
                       const actual = Number(value);
                       const variance = /^\d+$/.test(value) && actual <= 2147483647
                         ? actual - drink.expected_cups : null;
-                      return <label className={styles.closeDrinkRow} key={drink.recipe_id}>
-                        <span>{drink.name}<small>Seharusnya {drink.expected_cups} gelas</small>
+                      const batchPortions = drink.portions_per_batch;
+                      return <div className={styles.closeMenuItem} key={drink.recipe_id}>
+                        <label className={styles.closeDrinkRow}>
+                        <span>{drink.name}<small>Seharusnya {drink.expected_cups} porsi</small>
                           <small aria-live="polite" data-variance={variance !== null && variance !== 0}>
                             {variance === null ? "Selisih —" : variance === 0 ? "Sesuai" :
-                              `Selisih ${variance > 0 ? "+" : ""}${variance} gelas`}
+                              `Selisih ${variance > 0 ? "+" : ""}${variance} porsi`}
                           </small>
                         </span>
                         <span className={styles.physicalCount}>
-                          <small>Sisa fisik</small>
+                          <small>Sisa di wadah</small>
                           <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" required
-                            aria-label={`Sisa ${drink.name} (gelas)`} placeholder="Gelas" value={value}
+                            aria-label={`Sisa ${drink.name} (porsi)`} placeholder="Porsi" value={value}
                             onChange={event => setDrinkValues({ ...drinkValues, [drink.recipe_id]: event.target.value })} />
                         </span>
-                      </label>;
+                        </label>
+                        {batchPortions && Number.isSafeInteger(batchPortions) && batchPortions > 0 ? (
+                          <button type="button" className={styles.addCountBatch} aria-label={`Tambah satu batch ${drink.name}, ${batchPortions} porsi`}
+                            disabled={!Number.isSafeInteger(actual) || actual < 0 || actual + batchPortions > 2147483647}
+                            onClick={() => setDrinkValues(values => ({ ...values, [drink.recipe_id]: String(Number(values[drink.recipe_id] || 0) + batchPortions) }))}>
+                            +1 batch ({batchPortions} porsi)
+                          </button>
+                        ) : null}
+                      </div>;
                     })}
                     {closeSnapshot && !closeSnapshot.drinks.length && <label className={styles.closeNoDrinks}>
                       <input type="checkbox" required checked={noDrinksChecked} onChange={(event) => setNoDrinksChecked(event.target.checked)} />
                       <span>Saya sudah memeriksa dapur dan tidak ada sisa minuman.</span>
                     </label>}
                   </div>
-                  <h4 className={styles.closePaymentHeading}>Rekonsiliasi tunai dan QRIS</h4>
+                  <h4 className={styles.closePaymentHeading} tabIndex={-1} data-close-section="cash">Tunai &amp; QRIS</h4>
+                  {!cashDay && <p className={styles.help}>Modal awal belum tercatat. Isi uang tunai yang ada sebelum jualan hari ini. Isi 0 jika mulai tanpa uang tunai.</p>}
                   <div className={styles.moneyGrid}>
-                    <label>Modal tunai awal (Rp)<input name="openingCash" type="number" min="0" step="1" inputMode="numeric" value={cashDay?.openingCash ?? reconciliationValues.opening} readOnly={Boolean(cashDay)} onChange={(event) => setReconciliationValues((value) => ({ ...value, opening: Number(event.target.value) || 0 }))} required /></label>
+                    <label>Modal tunai awal (Rp)<input name="openingCash" type="number" min="0" step="1" inputMode="numeric" defaultValue={cashDay?.openingCash ?? ""} placeholder="Uang sebelum mulai jualan" readOnly={Boolean(cashDay)} onChange={(event) => { setOpeningEntered(event.target.value !== ""); setReconciliationValues((value) => ({ ...value, opening: Number(event.target.value) || 0 })); }} required /></label>
                     <label>Seluruh uang fisik (Rp)<input name="actualCash" type="number" min="0" step="1" inputMode="numeric" placeholder="Hasil hitung uang, termasuk modal" onChange={(event) => { setReconciliationValues((value) => ({ ...value, cash: Number(event.target.value) || 0 })); setReconciliationEntered((value) => ({ ...value, cash: event.target.value !== "" })); }} required /></label>
                     <label>QRIS menurut penyedia (Rp)<input name="actualQris" type="number" min="0" step="1" inputMode="numeric" placeholder="Dari laporan QRIS hari ini" onChange={(event) => { setReconciliationValues((value) => ({ ...value, qris: Number(event.target.value) || 0 })); setReconciliationEntered((value) => ({ ...value, qris: event.target.value !== "" })); }} required /></label>
-                    {cashDay ? <input name="otherCashIn" type="hidden" value="0" /> : <label>Tunai masuk di luar penjualan (Rp)<input name="otherCashIn" type="number" min="0" step="1" inputMode="numeric" defaultValue="0" onChange={(event) => setReconciliationValues((value) => ({ ...value, other: Number(event.target.value) || 0 }))} required /></label>}
+                    <input name="otherCashIn" type="hidden" value="0" />
                     <label>Refund tunai di luar POS (Rp)<input name="cashRefund" type="number" min="0" step="1" inputMode="numeric" defaultValue="0" onChange={(event) => setReconciliationValues((value) => ({ ...value, refund: Number(event.target.value) || 0 }))} aria-describedby="refund-help" required /></label>
                   </div>
-                  <p id="refund-help" className={styles.help}>Untuk QRIS, gunakan total pembayaran sebelum biaya penyedia. {cashDay ? "Pengeluaran mengikuti catatan kas yang sudah disimpan." : "Formulir ini belum mencatat pengeluaran usaha."}</p>
+                  <p id="refund-help" className={styles.help}>Untuk QRIS, gunakan total pembayaran sebelum biaya penyedia. {cashDay ? "Pengeluaran mengikuti catatan kas yang sudah disimpan." : "Catat pengeluaran atau uang masuk lain di Catatan kas hari ini sebelum menyimpan penutupan."}</p>
                   <div className={styles.reconciliationPreview} aria-live="polite">
                     <strong>Periksa sebelum menyimpan</strong>
                     {cashDay ? <><span>Modal awal tersimpan: {rupiah.format(cashDay.openingCash)}</span><span>Penjualan tunai bersih: +{rupiah.format(expectedCashSales)}</span><span>Kas masuk tercatat: +{rupiah.format(cashDay.incomeTotal)}</span><span>Pengeluaran tercatat: −{rupiah.format(cashDay.expenseTotal)}</span>{reconciliationValues.refund ? <span>Refund di luar POS: −{rupiah.format(reconciliationValues.refund)}</span> : null}</> : null}
-                    <span>Tunai seharusnya: {rupiah.format(expectedCash)}</span>
-                    <span>Tunai dihitung: {reconciliationEntered.cash ? rupiah.format(reconciliationValues.cash) : "Belum diisi"} · selisih {reconciliationEntered.cash ? rupiah.format(cashVariance) : "—"}</span>
+                    <span>Tunai seharusnya: {openingEntered ? rupiah.format(expectedCash) : "Isi modal awal"}</span>
+                    <span>Tunai dihitung: {reconciliationEntered.cash ? rupiah.format(reconciliationValues.cash) : "Belum diisi"} · selisih {reconciliationEntered.cash && openingEntered ? rupiah.format(cashVariance) : "—"}</span>
                     <span>QRIS dari POS: {rupiah.format(expectedQrisSales)}</span>
                     <span>QRIS menurut penyedia: {reconciliationEntered.qris ? rupiah.format(reconciliationValues.qris) : "Belum diisi"} · selisih {reconciliationEntered.qris ? rupiah.format(qrisVariance) : "—"}</span>
                     <small>Sistem menghitung ulang dari transaksi terbaru saat menyimpan.</small>
@@ -1402,6 +1433,7 @@ export function OperatorActions({
               ) : null}
             </fieldset>
             <div className={styles.formFooter}>
+              {active === "close" && closeSection.current === "cash" && !drinkCounts && <button type="button" className={styles.sectionLink} onClick={() => focusCloseSection("drinks")}>Lengkapi sisa minuman</button>}
               <button className={styles.primary} type="submit" disabled={recoveringStock ? pending : cannotSubmit}>{pending ? "Menyimpan…" : recoveringStock ? "Lanjutkan pencatatan" : submitLabels[active]}</button>
             </div>
             {pending ? <p className={styles.help} role="status">Tunggu sampai penyimpanan selesai sebelum menutup formulir.</p> : null}

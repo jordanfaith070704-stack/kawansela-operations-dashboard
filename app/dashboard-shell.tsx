@@ -169,6 +169,9 @@ export function DashboardShell({
             </button>
           ))}
         </nav>}
+        {!isMaster && locationId && active === "Kasir" && (
+          <button type="button" className={styles.accountButton} onClick={() => openChild("Tutup Hari")}>Tutup hari</button>
+        )}
         {isMaster || !locationId ? (
           <div className={styles.account}>
             {isMaster ? <span className={styles.accountName}>{locationName}</span> : null}

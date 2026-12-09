@@ -174,15 +174,15 @@ const guides = {
         film: {
           file: "tutup-hari",
           transcript: [
-            "Buka Pengaturan → Tutup hari. Hitung sisa minuman per menu dalam gelas. Pada contoh ini, Americano tersisa 3 gelas dan kopi susu habis, jadi isi 0.",
+            "Di Kasir, ketuk Tutup hari lalu Sisa minuman jadi. Isi sisa di wadah per menu. Dalam contoh ini Americano tersisa 3 porsi dan kopi susu habis.",
             "Hitung tunai fisik termasuk modal awal. Pada contoh ini, jumlahnya Rp66.000. Periksa laporan penyedia QRIS dan isi Rp24.000 sesuai pembayaran yang tercatat.",
             "Ketuk Simpan tutup hari dan periksa konfirmasi “Penutupan sudah tercatat”.",
           ],
         },
         steps: [
-          "Di Pengaturan → Tutup hari, isi Sisa fisik per menu dalam gelas penuh. Isi 0 jika habis. Bandingkan dengan jumlah Seharusnya dan periksa selisihnya.",
-          "Hitung uang tunai fisik dan cek QRIS. Isi hasil yang sebenarnya, lalu periksa selisih.",
-          "Simpan penutupan setelah jumlah gelas dan pembayaran diperiksa. Untuk menghitung bahan atau kemasan, buka Stok → Bahan & kemasan → Hitung fisik dan stok terbuang.",
+          "Di Kasir atau Pengaturan, ketuk Tutup hari → Sisa minuman jadi. Isi berapa porsi Americano atau minuman lain yang tersisa di wadah. Untuk wadah penuh, ketuk +1 batch. Isi 0 untuk menu yang habis.",
+          "Di Tunai & QRIS, isi uang di laci dan total pada laporan QRIS. Kalau modal awal belum tercatat, masukkan jumlah saat mulai jualan.",
+          "Ketuk Simpan tutup hari. Hasil tiap minuman, tunai, dan QRIS muncul bersama selisihnya.",
         ],
       },
       recipe: {

@@ -26,6 +26,7 @@ begin
   exception when insufficient_privilege then null; end;
   plan:=public.get_operator_close_plan(loc);
   if (plan->>'business_date')::date<>today or jsonb_array_length(plan->'drinks')<>2
+    or (plan->'drinks'->0->>'portions_per_batch')::int is distinct from 8
     or (plan->'payments'->>'qris')::numeric<>10000 then raise exception 'Bad close plan: %',plan; end if;
   if exists(select 1 from jsonb_to_recordset(plan->'drinks') d(recipe_id uuid,expected_cups integer)
     join public.get_operator_drink_stock(loc) s using(recipe_id) where s.ready_cups<>d.expected_cups)
@@ -33,11 +34,12 @@ begin
   counts:=jsonb_build_array(jsonb_build_object('recipe_id',recipe,'expected_cups',7,'actual_cups',5),
     jsonb_build_object('recipe_id',spent,'expected_cups',0,'actual_cups',0));
   begin
-    perform public.close_operator_drink_day(loc,today,10000,10000,10000,0,0,null,counts,token);
-    raise exception 'Opening should be required';
-  exception when others then if sqlerrm<>'record opening cash before closing' then raise; end if; end;
-  perform public.begin_operator_day(loc,today,10000);
+    perform public.close_operator_drink_day(loc,today,null,10000,10000,0,0,null,counts,token);
+    raise exception 'An explicit opening amount should be required';
+  exception when others then if sqlerrm<>'invalid opening cash' then raise; end if; end;
+
   begin
+    perform public.begin_operator_day(loc,today,10000);
     perform public.close_daily_reconciliation(loc,today,10000,10000,10000,0,0,null);
     raise exception 'Legacy close bypassed its count';
   exception when others then if sqlerrm not like 'stock opname wajib%' then raise; end if; end;
@@ -53,7 +55,9 @@ begin
     perform public.close_operator_drink_day(loc,today,10000,10001,10000,0,0,null,counts,token);
     raise exception 'Unexplained cash difference accepted';
   exception when others then if sqlerrm<>'explain cash or QRIS difference' then raise; end if; end;
+  if exists(select 1 from public.operator_days where location_id=loc) then raise exception 'Rejected close saved a partial opening'; end if;
   original:=public.close_operator_drink_day(loc,today,10000,10000,10000,0,0,null,counts,token);
+  if original.cash_day_id is null or original.opening_cash <> 10000 then raise exception 'Opening missing from same-day close'; end if;
   stored:=public.close_operator_drink_day(loc,today,10000,10000,10000,0,0,null,jsonb_build_array(counts->1,counts->0),token);
   if stored is distinct from original then raise exception 'Retry must return original close'; end if;
   begin
