@@ -282,13 +282,6 @@ function Editor({
               </dd>
             </div>
           </dl>
-          <button type="button" className={styles.secondary} onClick={() => {
-            const result = calculatePlan(plan);
-            setCalculationMessage(result.hpp === null
-              ? "Lengkapi harga dan takaran bahan untuk menghitung HPP."
-              : `HPP dihitung ulang. ${format(result.hpp)} per gelas.`);
-          }}>Hitung ulang</button>
-          {calculationMessage && <p role="status">{calculationMessage}</p>}
           {totals.hpp === null && (
             <p>
               Lengkapi harga, isi kemasan, dan takaran tiap bahan untuk melihat
@@ -473,6 +466,13 @@ function Editor({
               onChange={(e) => update({ ...plan, name: e.target.value })}
             />
           </label>
+          <button type="button" className={styles.recalculate} onClick={() => {
+            const result = calculatePlan(plan);
+            setCalculationMessage(result.hpp === null
+              ? "Lengkapi harga dan takaran bahan untuk menghitung HPP."
+              : `HPP dihitung ulang. ${format(result.hpp)} per gelas.`);
+          }}>Kalkulasi ulang</button>
+          {calculationMessage && <p className={styles.calculationResult} role="status">{calculationMessage}</p>}
         </>
       )}
       {mode === "target" && (

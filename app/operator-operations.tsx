@@ -775,8 +775,8 @@ export function OperatorOperations({
         <h3>Sisa minuman jadi</h3>
         {drinkClosePlan.recorded ? drinkClosePlan.drinks.length ? drinkClosePlan.drinks.map(drink => (
           <div className={styles.row} key={drink.recipe_id}>
-            <div><strong>{drink.name}</strong><small>Seharusnya {quantity.format(drink.expected_cups)} porsi</small></div>
-            <div className={styles.quantity}><strong>Sisa {quantity.format(drink.actual_cups!)} porsi</strong>
+            <div><strong>{drink.name}</strong><small>Stok sistem: {quantity.format(drink.expected_cups)} porsi</small></div>
+            <div className={styles.quantity}><strong>Realisasi: {quantity.format(drink.actual_cups!)} porsi</strong>
               <small>{drink.variance_cups ? `Selisih ${drink.variance_cups > 0 ? "+" : ""}${quantity.format(drink.variance_cups)} porsi` : "Sesuai"}</small>
             </div>
           </div>)) : <p>Tidak ada sisa minuman saat diperiksa.</p> : <p>Sisa minuman belum dicatat pada penutupan lama ini.</p>}

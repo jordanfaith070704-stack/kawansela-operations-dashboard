@@ -288,3 +288,23 @@
   width: 2px;
   background: #234b32;
 }
+
+.editor .recalculate {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--green, #244d36);
+  border-radius: 10px;
+  background: var(--green, #244d36);
+  color: #fff;
+  font-weight: 700;
+}
+.recalculate:focus-visible { outline: 3px solid var(--brand, #ff7024); outline-offset: 2px; }
+.recalculate:disabled { opacity: .65; }
+.editor .calculationResult {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #e8eee6;
+  color: #193d28;
+}

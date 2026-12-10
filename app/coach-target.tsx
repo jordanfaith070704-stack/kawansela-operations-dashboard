@@ -10,6 +10,7 @@ import {
 import {
   recipeCost,
   inputNumber,
+  expenseRows,
   newPlan,
   targetMarginValue,
   SINGKAWANG_UMK_2026,
@@ -21,6 +22,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { CoachMonthlyExpenses } from "./coach-monthly-expenses";
 import styles from "./coach-target.module.css";
+import calculatorStyles from "./coach-calculator.module.css";
 
 type History = AverageTotals & { start: string; end: string };
 const quantity = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
@@ -70,7 +72,7 @@ export function CoachTarget({
   plan,
   saved,
   id,
-  onUpdate,
+  onUpdate: updatePlan,
   onEditCosts,
 }: {
   locationId: string;
@@ -87,6 +89,10 @@ export function CoachTarget({
   const [attempt, setAttempt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [recalculated, setRecalculated] = useState(false);
+  function onUpdate(next: Plan) {
+    setRecalculated(false);
+    updatePlan(next);
+  }
   function refreshHistory() {
     setRefreshing(true);
     setAttempt(current => current + 1);
@@ -176,6 +182,12 @@ export function CoachTarget({
   const missingGoal = !goal || !validDays;
   const issue = missingGoal ? "Isi target dan hari jualan" : expenses === null ? "Lengkapi biaya bulanan" :
     margin !== null && margin <= 0 ? "Belum ada untung per gelas" : "Lengkapi untung per gelas";
+  const incompleteExpense = expenses === null
+    ? expenseRows(plan).find(row => !row.name.trim() || inputNumber(row.amount) === null)
+    : undefined;
+  const calculationIssue = !missingGoal && incompleteExpense
+    ? incompleteExpense.name.trim() ? `Isi nominal per bulan untuk “${incompleteExpense.name.trim()}”.` : "Isi nama biaya bulanan."
+    : issue;
   const [section, setSection] = useState<"goal" | "basis" | "expenses" | null>(null);
   const reveal = (key: "goal" | "basis" | "expenses") => {
     setSection(key);
@@ -200,16 +212,6 @@ export function CoachTarget({
       </> : <p className={styles.heroMonth}><b>{issue}</b></p>}
       <p className={styles.heroBasis}>{source}{margin !== null && <> · Untung {asMoney(margin)}/gelas</>}</p>
     </div>
-    <button className={styles.link} type="button" disabled={refreshing && selected === "actual"}
-      onClick={() => {
-        setRecalculated(true);
-        if (selected === "actual") refreshHistory();
-      }}>{refreshing && selected === "actual" && recalculated ? "Memuat data Kasir…" : "Hitung ulang"}</button>
-    {recalculated && <p className={styles.note} role="status">
-      {selected === "actual" && refreshing ? "Mengambil penjualan terbaru." :
-        selected === "actual" && failed ? "Data Kasir belum bisa dimuat. Coba Hitung ulang lagi." :
-        forecast.daily === null ? issue : `Target dihitung ulang. ${quantity.format(forecast.daily)} gelas per hari.`}
-    </p>}
     {forecast.daily === null &&
       <button className={styles.link} type="button" onClick={() => reveal(missingGoal ? "goal" : expenses === null ? "expenses" : "basis")}>{issue} →</button>}
     <div className={styles.settings}>
@@ -249,7 +251,7 @@ export function CoachTarget({
             Harga jual dan HPP rata-rata dihitung per gelas terjual dari 7 hari terakhir yang sudah lewat. Menu yang lebih laku punya bobot lebih besar.
           </p>}
           {selected === "actual" && <p className={styles.note}>
-            {failed ? "Data Kasir belum tersedia. Ketuk Hitung ulang untuk mencoba lagi." :
+            {failed ? "Data Kasir belum tersedia. Ketuk Kalkulasi ulang untuk mencoba lagi." :
               !history ? "Memuat rata-rata Kasir…" :
               useHistory ? <>{shortDate.formatRange(new Date(history.start + "T00:00:00Z"), new Date(history.end + "T00:00:00Z"))} · {quantity.format(history.cups ?? 0)} gelas terjual.</> :
               history.cups ? "HPP penjualan belum lengkap. Target memakai dasar hitungan yang tertulis di kartu." : "Belum ada penjualan. Target memakai dasar hitungan yang tertulis di kartu."}
@@ -284,5 +286,17 @@ export function CoachTarget({
         </div></div>
       </div>
     </div>
+    <button className={calculatorStyles.recalculate} type="button"
+      disabled={refreshing && selected === "actual" && !missingGoal && expenses !== null}
+      onClick={() => {
+        setRecalculated(true);
+        if (selected === "actual" && !missingGoal && expenses !== null) refreshHistory();
+      }}>{refreshing && selected === "actual" && recalculated ? "Memuat data Kasir…" : "Kalkulasi ulang"}</button>
+    {recalculated && <p className={calculatorStyles.calculationResult} role="status">
+      {forecast.daily === null ? calculationIssue :
+        selected === "actual" && refreshing ? "Mengambil penjualan terbaru." :
+        <><strong>{quantity.format(forecast.daily)} gelas per hari</strong> untuk target bersih {asMoney(goal)} per bulan.
+          {" "}{source}{selected === "actual" && failed ? " · data Kasir belum tersedia." : "."}</>}
+    </p>}
   </section>;
 }

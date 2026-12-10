@@ -180,7 +180,7 @@ const guides = {
           ],
         },
         steps: [
-          "Di Kasir atau Pengaturan, ketuk Tutup hari → Sisa minuman jadi. Isi berapa porsi Americano atau minuman lain yang tersisa di wadah. Untuk wadah penuh, ketuk +1 batch. Isi 0 untuk menu yang habis.",
+          "Di Kasir atau Pengaturan, ketuk Tutup hari → Sisa minuman jadi. Isi Realisasi sesuai sisa di wadah untuk setiap menu, termasuk jika Stok sistem 0. Untuk wadah penuh, ketuk +1 batch. Isi 0 untuk menu yang habis.",
           "Di Tunai & QRIS, isi uang di laci dan total pada laporan QRIS. Kalau modal awal belum tercatat, masukkan jumlah saat mulai jualan.",
           "Ketuk Simpan tutup hari. Hasil tiap minuman, tunai, dan QRIS muncul bersama selisihnya.",
         ],

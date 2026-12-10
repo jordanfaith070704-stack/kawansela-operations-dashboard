@@ -1373,7 +1373,7 @@ export function OperatorActions({
                   </time></p>
                   <div className={styles.closeDrinks}>
                     <h4 tabIndex={-1} data-close-section="drinks">Sisa minuman jadi</h4>
-                    <p className={styles.help}>Periksa minuman yang sudah diracik di wadah. Isi berapa porsi penuh yang masih bisa dituang dari setiap menu. Kalau habis, isi 0.</p>
+                    <p className={styles.help}>Isi sisa minuman di wadah untuk setiap menu, termasuk saat stok sistem 0. Jika habis, isi 0.</p>
                     {closeSnapshot?.drinks.map(drink => {
                       const value = drinkValues[drink.recipe_id] ?? "";
                       const actual = Number(value);
@@ -1382,16 +1382,16 @@ export function OperatorActions({
                       const batchPortions = drink.portions_per_batch;
                       return <div className={styles.closeMenuItem} key={drink.recipe_id}>
                         <label className={styles.closeDrinkRow}>
-                        <span>{drink.name}<small>Seharusnya {drink.expected_cups} porsi</small>
+                        <span>{drink.name}<small>Stok sistem: {drink.expected_cups} porsi</small>
                           <small aria-live="polite" data-variance={variance !== null && variance !== 0}>
                             {variance === null ? "Selisih —" : variance === 0 ? "Sesuai" :
                               `Selisih ${variance > 0 ? "+" : ""}${variance} porsi`}
                           </small>
                         </span>
                         <span className={styles.physicalCount}>
-                          <small>Sisa di wadah</small>
+                          <small>Realisasi (porsi)</small>
                           <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" required
-                            aria-label={`Sisa ${drink.name} (porsi)`} placeholder="Porsi" value={value}
+                            aria-label={`Realisasi ${drink.name} (porsi)`} placeholder="Isi jumlah" value={value}
                             onChange={event => setDrinkValues({ ...drinkValues, [drink.recipe_id]: event.target.value })} />
                         </span>
                         </label>
@@ -1406,7 +1406,7 @@ export function OperatorActions({
                     })}
                     {closeSnapshot && !closeSnapshot.drinks.length && <label className={styles.closeNoDrinks}>
                       <input type="checkbox" required checked={noDrinksChecked} onChange={(event) => setNoDrinksChecked(event.target.checked)} />
-                      <span>Saya sudah memeriksa dapur dan tidak ada sisa minuman.</span>
+                      <span>Belum ada menu minuman untuk dihitung. Saya sudah memeriksa dapur dan tidak ada sisa minuman.</span>
                     </label>}
                   </div>
                   <h4 className={styles.closePaymentHeading} tabIndex={-1} data-close-section="cash">Tunai &amp; QRIS</h4>

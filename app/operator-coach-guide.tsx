@@ -22,7 +22,7 @@ const topics: Record<CoachTool, VideoLesson[]> = {
       steps: [
         "Pilih resep lokasi atau mulai racikan baru. Periksa porsi bahan dan kemasan per gelas.",
         "Ubah harga jual simulasi untuk melihat perubahan margin. Jika ingin menerapkan harga ke Kasir, buka Pengaturan → Ubah harga jual.",
-        "Ketuk Hitung ulang untuk mengecek HPP dari harga dan takaran yang sedang diisi.",
+        "Di bawah isian, ketuk Kalkulasi ulang untuk mengecek HPP dari harga dan takaran yang sedang diisi.",
       ],
     },
     {
@@ -37,7 +37,7 @@ const topics: Record<CoachTool, VideoLesson[]> = {
       steps: [
         "Buka Target gelas. Angka besar menunjukkan berapa gelas yang perlu dijual per hari. Untuk mengganti nominal atau jumlah hari jualan, buka Ubah target.",
         "Buka Dasar hitungan → Hitung berdasarkan. Otomatis dari Kasir memakai harga jual dan HPP rata-rata per gelas terjual. Menu yang lebih laku mendapat bobot lebih besar. Simulasi menu memakai jumlah gelas yang kamu rencanakan.",
-        "Jika memakai perkiraan sendiri, pilih Estimasi untung per gelas. Isi selisih harga jual dan HPP per gelas, periksa target harian yang baru, lalu ketuk Simpan target.",
+        "Jika memakai perkiraan sendiri, pilih Estimasi untung per gelas. Isi selisih harga jual dan HPP per gelas, lalu ketuk Kalkulasi ulang untuk melihat target harian sebelum menyimpan.",
       ],
     },
     {
@@ -52,7 +52,7 @@ const topics: Record<CoachTool, VideoLesson[]> = {
       steps: [
         "Di Target gelas, buka Biaya usaha bulanan. Ketuk Tambah biaya, lalu isi nama dan nominal per bulan.",
         "Ulangi untuk biaya lainnya. Periksa total biaya atau hapus baris yang tidak dipakai.",
-        "Lihat perubahan target gelas per hari, lalu ketuk Simpan target untuk menyimpan rincian biaya.",
+        "Ketuk Kalkulasi ulang di bawah biaya untuk melihat target gelas per hari. Ketuk Simpan target untuk menyimpan rincian biaya.",
       ],
     },
   ],
