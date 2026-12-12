@@ -102,3 +102,19 @@
   .reviewRow th, .reviewRow td { padding-inline: 1px; }
   .reviewRow table thead th:nth-child(3):not(:last-child) { width: 28%; }
 }
+.wrap { min-width:0; grid-template-columns:minmax(0,1fr); }
+.heading { background:none; border:0; padding:0 0 4px; min-width:0; }
+.titleRow { align-items:center; margin-top:14px; }
+.titleRow > div:first-child { min-width:0; overflow-wrap:anywhere; }
+.titleRow h2 { font-size:clamp(26px,3.6vw,36px); letter-spacing:-.035em; }
+.titleRow .state:first-child { background:#e2eddb; color:var(--green); padding:6px 12px; letter-spacing:.04em; }
+.titleRow .state[data-active=false] { background:var(--peach); color:#653c1b; }
+.opsTitle { margin:12px 0 0; font-size:23px; }
+.cartActions button { background:var(--paper); border-color:#cacaba; border-radius:12px; font-size:15px; }
+.cartActions button:hover { background:var(--leaf); }
+.metrics article,.panel { border-radius:16px; }
+@media(min-width:850px){
+  .heading { display:flex; flex-direction:row-reverse; align-items:center; justify-content:space-between; gap:16px; }
+  .titleRow { flex:1; margin-top:0; justify-content:flex-start; }
+  .heading .back { flex:none; }
+}

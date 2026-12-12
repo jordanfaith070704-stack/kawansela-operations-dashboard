@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { MasterCashReviews } from "./master-cash-reviews";
+import { MasterSales } from "./master-sales";
 import { SalesView } from "./sales-view";
 import { OperatorOperations } from "./operator-operations";
 import styles from "./location-detail.module.css";
@@ -83,6 +84,7 @@ export function LocationDetail({
   };
 
   const load = useCallback(async () => {
+    try {
     const db = createClient();
     const [inventoryResult, catalogResult, batchResult, paymentResult, closeResult] =
       await Promise.all([
@@ -110,7 +112,7 @@ export function LocationDetail({
       .map((result) => result.error)
       .find(Boolean);
     if (firstError) {
-      setError("Ringkasan cart belum dapat dimuat. Coba muat ulang.");
+      setError("Data operasional belum dapat dimuat. Coba muat ulang.");
     } else {
       setError("");
       const locationRows = inventoryResult.data ?? [];
@@ -143,6 +145,7 @@ export function LocationDetail({
       );
       setReconciliation((closeResult.data as Reconciliation | null) ?? null);
     }
+    } catch { setError("Data operasional belum dapat dimuat. Coba muat ulang."); }
     setLoading(false);
   }, [location.id]);
 
@@ -217,7 +220,7 @@ export function LocationDetail({
 
   return (
     <div className={styles.wrap}>
-      <section className={styles.heading}>
+      <section className={styles.heading} data-location-report="">
         <button data-ui="back" type="button" onClick={() => {
           if (sectionStack.length > 1) setSectionStack((stack) => stack.slice(0, -1));
           else onBack();
@@ -226,12 +229,12 @@ export function LocationDetail({
         </button>
         <div className={styles.titleRow}>
           <div>
-            <span>{section ? section.toLocaleUpperCase("id-ID") : "RINGKASAN GEROBAK"}</span>
-            <h2>{location.code} · {location.name}</h2>
-            <p>{location.city} · {location.timezone}</p>
+            <span>{section ? section.toLocaleUpperCase("id-ID") : "LAPORAN LOKASI"}</span>
+            <h2>{location.name}</h2>
+            <p>{location.code} · {location.city} · {location.timezone}</p>
           </div>
           <div className={styles.headingActions}>
-            <span className={styles.state}>{location.is_active ? "AKTIF" : "BELUM SIAP"}</span>
+            <span className={styles.state} data-active={location.is_active}>{location.is_active ? "AKTIF" : "BELUM SIAP"}</span>
           </div>
         </div>
       </section>
@@ -239,9 +242,11 @@ export function LocationDetail({
       {section === "Rekonsiliasi" ? <MasterCashReviews locationId={location.id} selectedDate={reviewDate} showAll={() => setReviewDate(undefined)} onReceipts={(date) => openSection("Struk", date)} /> : section === "Struk" ? <SalesView locationId={location.id} initialHistoryOpen initialReceiptDate={receiptDate} /> : section ? (
         <OperatorOperations key={section} view={section} locationId={location.id} />
       ) : <>
+      <MasterSales locationId={location.id} demo={location.code==="DEMO-001"} />
+      <h3 className={styles.opsTitle}>Operasional saat ini</h3>
       <nav className={styles.cartActions} aria-label="Operasional gerobak">
         {onOpenAccounts ? <button type="button" onClick={onOpenAccounts}>Kelola operator</button> : null}
-        {(["Struk", "Stok", "Produksi", "Tutup Hari"] as const).map((area) => (
+        {(["Struk", "Rekonsiliasi", "Stok", "Produksi", "Tutup Hari"] as const).map((area) => (
           <button type="button" key={area} onClick={() => openSection(area)}>{area === "Struk" ? "Laporan & struk" : area}</button>
         ))}
       </nav>
@@ -292,7 +297,7 @@ export function LocationDetail({
               <div><dt>Selisih QRIS</dt><dd>{reconciliation.qris_variance == null ? "—" : money.format(reconciliation.qris_variance)}</dd></div>
             </dl>
           ) : (
-            <p className={styles.empty}>Belum ada Tutup Hari untuk cart ini.</p>
+            <p className={styles.empty}>Lokasi ini belum pernah ditutup.</p>
           )}
           <button className={styles.historyLink} type="button" onClick={() => openSection("Rekonsiliasi")}>Riwayat stok minuman &amp; kas →</button>
         </article>
@@ -316,7 +321,7 @@ export function LocationDetail({
         <summary>Pengaturan waktu pengiriman</summary>
         <section className={styles.panel}>
         <h3>Waktu pengiriman bahan</h3>
-        <p className={styles.supporting}>Atur waktu pengiriman untuk cart ini. Nilainya dapat berbeda dari lokasi lain.</p>
+        <p className={styles.supporting}>Atur waktu pengiriman untuk lokasi ini. Nilainya dapat berbeda dari lokasi lain.</p>
         {inventory.length ? (
           <div className={styles.leadList}>
             {inventory.map((row) => (

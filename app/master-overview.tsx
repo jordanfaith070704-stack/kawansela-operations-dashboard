@@ -1,6 +1,7 @@
 "use client";
 
 import { Boxes, ChevronRight, Plus, ReceiptText, Search, Users, ClipboardCheck } from "lucide-react";
+import { MasterSales, useMasterFilters } from "./master-sales";
 import { KawanCart } from "./kawan-art";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -59,6 +60,15 @@ export function MasterOverview({ onOpenAccounts, onAddAccount, onOpenInventory, 
   onOpenLocations: () => void;
 }) {
   const [carts, setCarts] = useState<Cart[] | null>(null);
+  const [desktop,setDesktop] = useState(false);
+  const {selected,setSelected} = useMasterFilters();
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 900px)");
+    const update = () => setDesktop(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const [search, setSearch] = useState("");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [error, setError] = useState(false);
@@ -99,13 +109,16 @@ export function MasterOverview({ onOpenAccounts, onAddAccount, onOpenInventory, 
     };
   }, [load]);
 
-  const ordered = (carts ?? []).slice().sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)) || a.code.localeCompare(b.code));
+  const scope = desktop && carts?.some(row=>row.location_id===selected) ? selected : "";
+  const visible = (carts ?? []).filter(row=>!scope || row.location_id===scope);
+  const business = visible.filter(row => row.code!=="DEMO-001");
+  const ordered = (desktop && !scope ? business : visible).slice().sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)) || a.code.localeCompare(b.code));
   const flagged = ordered.filter(needsAttention).length;
   const query = search.trim().toLocaleLowerCase("id-ID");
   const showSearch = ordered.length >= 5 || Boolean(search) || flaggedOnly;
   const matching = ordered.filter(cart => (!flaggedOnly || needsAttention(cart)) &&
     (!query || [cart.code, cart.name, cart.city].some(value => value?.toLocaleLowerCase("id-ID").includes(query))));
-  const total = ordered.reduce((sum, cart) => ({
+  const total = business.reduce((sum, cart) => ({
     revenue: sum.revenue + Number(cart.revenue), cups: sum.cups + Number(cart.sold_cups),
   }), { revenue: 0, cups: 0 });
   return (
@@ -114,21 +127,23 @@ export function MasterOverview({ onOpenAccounts, onAddAccount, onOpenInventory, 
         <span>Ringkasan belum bisa diperbarui.{carts ? " Angka di bawah memakai data terakhir." : ""}</span>
         <button data-ui="compact" type="button" onClick={() => void load()}>Coba lagi</button>
       </div>}
-      <section aria-label="Penjualan bruto hari ini di gerobak aktif" className={styles.summary}>
+      {desktop ? (selected && !carts && !error ? <p role="status">Memuat lokasi…</p> : <MasterSales sites={carts??[]} selected={scope} onOpen={onOpenCart}
+        onSelect={(key)=>{setSelected(key);setFlaggedOnly(false);setSearch("");window.scrollTo({top:0,behavior:"instant"});}}/>)
+      : <section aria-label="Penjualan bruto hari ini di gerobak aktif" className={styles.summary}>
         <div className={styles.revenue}>
           <div><span>Omzet bruto hari ini</span><strong>{carts ? rupiah.format(total.revenue) : "—"}</strong></div>
           <KawanCart />
         </div>
         <div><span>Gelas terjual bruto</span><strong>{carts ? count.format(total.cups) : "—"}</strong></div>
-        <div><span>Gerobak aktif</span><strong>{carts ? count.format(carts.length) : "—"}</strong></div>
-      </section>
+        <div><span>Gerobak usaha</span><strong>{carts ? count.format(business.length) : "—"}</strong></div>
+      </section>}
       <nav className={styles.shortcuts} aria-label="Pintasan Master">
         <button type="button" className={styles.addOperator} onClick={onAddAccount}><Plus size={21} aria-hidden="true" />Tambah operator</button>
         <button type="button" onClick={onOpenAccounts}><Users size={20} aria-hidden="true" />Kelola akun</button>
         <button type="button" onClick={onOpenInventory}><Boxes size={20} aria-hidden="true" />Bahan &amp; kemasan</button>
       </nav>
       <section aria-labelledby="master-carts-heading">
-        <div className={styles.heading}><h2 id="master-carts-heading">Gerobak hari ini</h2>
+        <div className={styles.heading}><h2 id="master-carts-heading">Operasional hari ini</h2>
           {showSearch ? <button type="button" className={styles.filter} aria-pressed={flaggedOnly}
             onClick={() => setFlaggedOnly(value => !value)}>{flaggedOnly && "✓ "}{flagged} perlu dicek</button>
             : flagged > 0 && <span>{flagged} perlu dicek</span>}
@@ -136,7 +151,7 @@ export function MasterOverview({ onOpenAccounts, onAddAccount, onOpenInventory, 
         {showSearch && <div className={styles.searchBar}><Search size={19} aria-hidden="true"/><input className={styles.search} type="search" aria-label="Cari gerobak" autoComplete="off"
           value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama, kota, atau kode" /></div>}
         {carts === null ? <p className={styles.empty}>{error ? "Data gerobak belum tersedia." : "Memuat gerobak…"}</p>
-          : !carts.length ? <div className={styles.empty}>Belum ada gerobak aktif. <button data-ui="compact" type="button" onClick={onOpenLocations}>Kelola lokasi</button></div>
+          : !ordered.length ? <div className={styles.empty}>Belum ada gerobak aktif. <button data-ui="compact" type="button" onClick={onOpenLocations}>Kelola lokasi</button></div>
           : !matching.length ? <div className={styles.empty} role="status">
               {flaggedOnly && !flagged ? "Tidak ada gerobak yang perlu dicek." : "Tidak ada gerobak yang cocok."}{" "}
               <button data-ui="compact" type="button" onClick={() => { setSearch(""); setFlaggedOnly(false); }}>Tampilkan semua</button>
@@ -145,7 +160,7 @@ export function MasterOverview({ onOpenAccounts, onAddAccount, onOpenInventory, 
           <article className={styles.cart} key={cart.location_id}>
             <header>
               <div><h3>{cart.name}</h3><small>{cart.code} · {cart.city}</small></div>
-              <button className={styles.detail} type="button" aria-label={`Lihat detail ${cart.name}`} onClick={() => onOpenCart(cart.location_id)}>Detail <ChevronRight aria-hidden="true" size={16}/></button>
+              <button className={styles.detail} type="button" aria-label={`Lihat detail ${cart.name}`} onClick={() => onOpenCart(cart.location_id)}>Laporan <ChevronRight aria-hidden="true" size={16}/></button>
             </header>
             <dl className={styles.figures}>
               <div><dt>Terjual hari ini · bruto</dt><dd>{count.format(cart.sold_cups)} gelas</dd><small>{rupiah.format(cart.revenue)}</small></div>

@@ -135,3 +135,42 @@ img { max-width: 100%; }
 }
 @media (max-width: 430px) { .metric strong { font-size: 23px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto; } }
+.locationReportLink { display:flex; align-items:center; gap:8px; color:var(--green); padding:10px 13px; border:1px solid #c2d2be; border-radius:12px; background:#edf4e8; font-size:15px; font-weight:650; }
+.locationCopy strong { font-size:18px; overflow-wrap:anywhere; }
+.locationSearch { display:flex; gap:10px; align-items:center; padding:0 13px; border:1px solid var(--line); background:white; border-radius:12px; margin-top:18px; max-width:460px; }
+.locationSearch input { width:100%; color:var(--ink); padding:0; border:0; min-height:46px; border-radius:10px; }
+.locationOpenButton:hover .locationReportLink { background:var(--green); color:var(--paper); }
+@media(max-width:640px) {
+  .locationReportLink { padding:8px 5px; gap:2px; font-size:13px; }
+  .locationReportLink svg:first-child { display:none; }
+  .locationCopy strong { font-size:16px; }
+}
+.locationDirectory { display:grid; align-items:start; gap:16px; grid-template-columns:minmax(0,1fr); }
+.locationDirectory .card { padding:20px; border-radius:18px; }
+.locationAdmin { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+.locationAdmin button { flex-shrink:0; }
+.locationAdmin p { margin:0; }
+.locationSearch { max-width:none; }
+.locationSearch:focus-within { outline:2px solid var(--green); }
+.locationSearch input:focus-visible { outline:0; }
+.locationPayments section > div:first-child > span { display:block; font:700 12px var(--display-font); color:var(--green); letter-spacing:.09em; margin-bottom:8px; }
+.locationDirectory .locationIdentity { justify-content:flex-start; }
+.locationStore { display:flex; align-items:center; justify-content:center; width:44px; height:44px; border-radius:13px; background:var(--peach); color:var(--green); flex:none; }
+.locationIdentity .pill { margin-left:auto; font-size:11px; }
+.locationIdentity .pill[data-active=false] { background:#ede9de; color:var(--muted); }
+.locationDirectory .locationListItem { flex-wrap:wrap; padding:9px 0; }
+.locationDirectory .locationOpenButton { flex-basis:min(510px,100%); }
+.locationSetupButton { margin-left:auto; }
+@media(min-width:1000px) {
+ .locationDirectory { grid-template-columns:minmax(0,1fr) minmax(300px,29%); }
+ .locationPayments { position:sticky; top:88px; }
+}
+@media(max-width:760px) {
+ .locationDirectory .card { padding:15px; }
+ .locationAdmin { align-items:start; flex-direction:column; }
+ .locationStore { display:none; }
+ .locationDirectory .locationIdentity { gap:5px; flex-direction:column; align-items:start; }
+ .locationIdentity .pill { margin-left:0; }
+ .locationCopy small { font-size:13px; }
+ .locationDirectory .locationOpenButton { padding:6px 0; gap:7px; }
+}

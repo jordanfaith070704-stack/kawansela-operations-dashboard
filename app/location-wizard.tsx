@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { ChartColumn, ChevronRight, Search, Store } from "lucide-react";
 import { PaymentProfiles } from "./payment-profiles";
 import { LocationDetail, type MasterCartSection } from "./location-detail";
 import { fetchJson } from "@/lib/fetch-json";
@@ -27,6 +28,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
   backLabel?: string;
 }) {
   const [locations, setLocations] = useState<Location[]>([]);
+  const [filter,setFilter] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,6 +42,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
       if (!response.ok) throw new Error("locations unavailable");
       if (!Array.isArray(body.locations)) throw new Error("locations unavailable");
       setLocations(body.locations);
+      if (body.locations.length<=4) setFilter("");
       setLoaded(true);
       setError("");
     } catch {
@@ -106,10 +109,12 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
     }
   }
 
+  const query = filter.toLocaleLowerCase("id-ID").trim();
+  const matching = locations.filter(l=>[l.code,l.name,l.city].some(t=>t.toLocaleLowerCase("id-ID").includes(query)));
   return (
-    <section className={selectedLocation ? "locationView" : "card"}>
+    <section className={selectedLocation ? "locationView" : "locationDirectory"}>
       {selectedLocation ? (
-        <LocationDetail
+        <LocationDetail key={selectedLocation.id}
           location={selectedLocation}
           initialSection={initialLocationId === selectedLocation.id ? initialSection : undefined}
           closeDate={initialLocationId === selectedLocation.id ? closeDate : undefined}
@@ -126,22 +131,24 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
         />
       ) : (
         <>
+          <div className="card">
           {onBack ? <button data-ui="back" type="button" className="wizardBack" onClick={onBack}>← Kembali ke {backLabel}</button> : null}
-          <h3>Lokasi dan gerobak</h3>
-          <p>Pilih lokasi untuk melihat penjualan, stok, dan rekonsiliasi.</p>
+          <div className="locationAdmin"><div><h3>Lokasi dan gerobak</h3>
+          <p>Pilih lokasi untuk melihat penjualan, stok, dan rekonsiliasi.</p></div>
           {error && !open ? <p className="error" role="alert">{error} <button data-ui="compact" type="button" onClick={() => void load()}>Coba lagi</button></p> : null}
           <button data-ui="primary" className="primary" type="button" onClick={() => { setError(""); setOpen(true); }}>
             Tambah lokasi
-          </button>
+          </button></div>
+          {locations.length>4 && <label className="locationSearch"><Search size={17}/><input type="search" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Cari lokasi" placeholder="Nama, kota, atau kode lokasi"/></label>}
           <ul className="list">
-            {locations.length ? locations.map((location) => (
+            {matching.length ? matching.map((location) => (
               <li className="locationListItem" key={location.id}>
-                <button className="locationOpenButton" type="button" onClick={() => setSelectedLocation(location)}>
-                  <span className="locationIdentity">
-                    <span className="locationCopy"><strong>{location.code}</strong><small>{location.name} · {location.city}</small></span>
-                    <span className="pill">{location.is_active ? "AKTIF" : "NONAKTIF"}</span>
+                <button className="locationOpenButton" type="button" onClick={() => {setSelectedLocation(location);window.scrollTo({top:0,behavior:"instant"});}}>
+                  <span className="locationIdentity"><span className="locationStore"><Store size={21}/></span>
+                    <span className="locationCopy"><strong>{location.name}</strong><small>{location.code} · {location.city}</small></span>
+                    <span className="pill" data-active={location.is_active}>{location.is_active ? "AKTIF" : "NONAKTIF"}</span>
                   </span>
-                  <span className="locationChevron" aria-hidden="true">→</span>
+                  <span className="locationReportLink"><ChartColumn size={17} aria-hidden/>Laporan<ChevronRight size={16} aria-hidden/></span>
                 </button>
                 {!location.is_active ? (
                   <button data-ui="compact" className="locationSetupButton" type="button" disabled={pending} onClick={() => void activateLocation(location)}>
@@ -149,7 +156,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
                   </button>
                 ) : null}
               </li>
-            )) : !error && <li>{loaded ? "Belum ada lokasi." : "Memuat lokasi…"}</li>}
+            )) : !error && <li>{loaded ? query ? "Lokasi tidak ditemukan." : "Belum ada lokasi." : "Memuat lokasi…"}</li>}
           </ul>
           {open ? (
             <dialog ref={dialog} className="wizardDialog" aria-labelledby="location-title"
@@ -186,7 +193,8 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
               </form>
             </dialog>
           ) : null}
-          <PaymentProfiles locations={locations} />
+          </div>
+          <div className="card locationPayments"><PaymentProfiles locations={locations} /></div>
         </>
       )}
     </section>

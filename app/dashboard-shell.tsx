@@ -12,6 +12,7 @@ import { OperatorHome } from "./operator-home";
 import { GuideDirectory, guideForPage, PageHelp } from "./operator-feature-guide";
 import { OperatorRegisterNavigation, OperatorRegisterSettings } from "./operator-register-navigation";
 import { OperatorRegisterScreen } from "./operator-register-screen";
+import { MasterReportFilters } from "./master-sales";
 import { MasterOverview } from "./master-overview";
 import { SalesView } from "./sales-view";
 import { coachTools, type CoachTool } from "./coach-tools";
@@ -181,6 +182,7 @@ export function DashboardShell({
           </div>
         ) : null}
       </header>
+      <MasterReportFilters>
       <main className={styles.main}>
         <div className={styles.pageBar} data-root-page={!parent || undefined} data-coach-tool={active === "Coach" ? route.coachTool : undefined}>
           <div>
@@ -193,7 +195,11 @@ export function DashboardShell({
             {isMaster && <div className={styles.kicker}>KAWANSELA MASTER</div>}
             <h1 ref={headingRef} tabIndex={-1} className={styles.title}>{pageTitle}</h1>
           </div>
-          {isMaster && locationMeta && <span className={styles.masterMeta}>{locationMeta}</span>}
+          {isMaster && active==="Ringkasan" && <div className={styles.masterActions}>
+            <button data-ui="compact" type="button" onClick={()=>openChild("Katalog", {masterCatalog:"items"})}><Package size={17}/>Bahan &amp; kemasan</button>
+            <button data-ui="compact" type="button" onClick={()=>openChild("Pengaturan Akun")}><Users size={17}/>Kelola akun</button>
+            <button data-ui="primary" type="button" onClick={()=>openChild("Pengaturan Akun",{masterAddAccount:true})}>+ Tambah operator</button>
+          </div>}
           {help && <PageHelp key={active + (help.lesson ?? "")} selection={help} />}
         </div>
         {!isMaster && locationId ? (
@@ -271,6 +277,7 @@ export function DashboardShell({
           />
         ) : null}
       </main>
+      </MasterReportFilters>
       {isMaster && (
         <nav className={styles.mobileNav} aria-label="Navigasi Master">
           {masterNav.map((item) => (

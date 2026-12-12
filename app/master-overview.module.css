@@ -107,3 +107,4 @@
   .shortcuts button:hover,.cart footer button:hover,.filter:hover { filter: brightness(.95); }
   .detail:hover { text-decoration: underline; }
 }
+@media(min-width:900px) { .shortcuts { display:none; } }

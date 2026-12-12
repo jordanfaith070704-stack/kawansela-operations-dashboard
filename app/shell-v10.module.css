@@ -132,3 +132,13 @@
 @media (prefers-reduced-motion: reduce) {
   .app *, .app *::before, .app *::after { animation: none; scroll-behavior: auto; transition: none; }
 }
+.masterShell .main:has([data-location-report]) .pageBar {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); margin:0;
+}
+@media(min-width:900px) {
+  .masterShell .main { max-width:1416px; padding:23px clamp(26px,4.1vw,64px) 60px; }
+  .masterShell .pageBar { margin-bottom:16px; }
+}
+.masterActions { display:flex; align-items:center; gap:10px; }
+.masterActions button { display:inline-flex; align-items:center; gap:7px; }
+@media(max-width:899px) { .masterActions { display:none; } }
