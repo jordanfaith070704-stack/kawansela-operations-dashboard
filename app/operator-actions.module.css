@@ -59,7 +59,11 @@
 .guideToggle, .resumeInput { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--green, #304d3b); font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer; }
 .guideToggle { width: 100%; }
 .guideToggle svg { flex: none; }
-.disclosureMark { margin-left: auto; font-size: 20px; }
+.play { display: grid; place-items: center; flex: none; width: 29px; height: 29px; background: var(--brand); color: var(--ink); border-radius: 50%; }
+.disclosureMark { margin-left: auto; }
+.guideToggle[aria-expanded="true"] .disclosureMark { transform: rotate(180deg); }
+.guideToggle { background: var(--leaf); }
+.guideBody { margin-top: 8px; }
 .guideBody { display: grid; gap: 6px; padding: 0 10px 8px; }
 .resumeInput { justify-self: start; text-decoration: underline; text-underline-offset: 3px; }
 .guideToggle:focus-visible, .resumeInput:focus-visible { outline: 3px solid var(--green, #304d3b); }

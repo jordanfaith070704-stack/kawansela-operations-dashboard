@@ -1,6 +1,9 @@
 "use client";
 
 import Image from "next/image";
+import { ArrowRight, Check, CircleAlert, X } from "lucide-react";
+import { OperatorArt } from "./operator-art";
+import { CupArt } from "./kawan-art";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { countedDrinks, paymentComparison, readCount, readRupiah, type DrinkClosePlan, type PaymentDraft } from "@/lib/operator-close-drinks";
 import type { OperatorAction, OperatorCashDay } from "./operator-actions";
@@ -24,11 +27,26 @@ type Props = {
   onSave: (action: Extract<OperatorAction, { kind: "close_day" }>) => void;
 };
 
-function Mark({ stock }: { stock: boolean }) {
-  return <svg aria-hidden="true" width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    {stock ? <><path d="M4 8h20v4H4zM6 12l2 13h12l2-13M14 8l3-5h4"/><path d="M8 16h12l-1 5H9z" fill="#ff914d" stroke="none"/></> :
-      <><rect x="2" y="6" width="24" height="16" rx="3"/><circle cx="14" cy="14" r="4" fill="#ff914d"/><path d="M6 14h.2m15.6 0h.2"/></>}
-  </svg>;
+function CloseChoice({ kind, label, hint, state, status, onClick }: {
+  kind: Step; label: string; hint: string; state: "waiting" | "started" | "ready" | "check";
+  status: string; onClick: () => void;
+}) {
+  const stock = kind === "drinks";
+  return <button type="button" data-kind={stock ? "close" : "cash"} className={s.choice}
+    data-state={state} aria-haspopup="dialog" onClick={onClick}>
+    <span className={s.choiceHeading}>
+      <span className={s.stepBadge}>Langkah {stock ? 1 : 2}</span>
+      <span className={s.choiceStatus}>
+        {state === "ready" && <Check size={15} aria-hidden="true" />}
+        {state === "check" && <CircleAlert size={15} aria-hidden="true" />}
+        {status}
+      </span>
+    </span>
+    <strong>{label}</strong>
+    <span className={s.hint}>{hint}</span>
+    <OperatorArt kind={kind} className={s.art} />
+    <span className={s.next} aria-hidden="true"><ArrowRight size={19} /></span>
+  </button>;
 }
 
 function Difference({ value, money = false }: { value: number | null; money?: boolean }) {
@@ -137,18 +155,34 @@ export function OperatorClose({ locationId, plan, cashDay, cashSales, qrisSales,
     onSave({ kind: "close_day", requestId: attempt.current.requestId, ...action });
   }
 
+  const hasCashDraft = Boolean(draft.opening || draft.cash || draft.qris || draft.note || draft.refund !== "0");
+  const drinkDifferences = plan.drinks.filter(row => {
+    const actual = readCount(values[row.recipe_id] ?? "");
+    return actual !== null && actual !== row.expected_cups;
+  });
+  const first = drinkDifferences[0];
+  const changeInPortions = first ? Number(values[first.recipe_id]) - first.expected_cups : 0;
+  const cashChanges = [cashDiff ? "tunai" : "", qrisDiff ? "QRIS" : ""].filter(Boolean).join(" & ");
+  const stockStatus = drinkDifferences.length ? `Selisih di ${drinkDifferences.length} menu`
+    : counts ? "Sesuai" : complete ? `${complete} dari ${plan.drinks.length} diisi` : "Belum diisi";
+  const stockHint = first && drinkDifferences.length === 1
+    ? `${first.name} ${changeInPortions > 0 ? "+" : "−"}${number.format(Math.abs(changeInPortions))} porsi`
+    : plan.drinks.length ? `Sisa minuman jadi · ${plan.drinks.length} menu` : "Periksa sisa minuman jadi";
+  const cashStatus = needsNote ? "Ada selisih" : payments ? "Sesuai" : hasCashDraft ? "Belum lengkap" : "Belum diisi";
+
   return <>
     <div className={s.choices}>
-      <button type="button" data-kind="close" className={s.choice} onClick={() => openStep("drinks")}>
-        <span className={s.icon}><Mark stock /></span>
-        <span><strong>Rekonsiliasi stok</strong><small>Sisa minuman jadi · {plan.drinks.length ? `${complete} dari ${plan.drinks.length} menu diisi` : "Periksa dapur"}</small></span>
-      </button>
-      <button type="button" className={s.choice} onClick={() => openStep("cash")}>
-        <span className={s.icon}><Mark stock={false} /></span>
-        <span><strong>Rekonsiliasi kas</strong><small>Tunai &amp; QRIS{payments ? " · Sudah diisi" : ""}</small></span>
-      </button>
-      {!open && (complete > 0 || checkedEmpty || draft.opening || draft.cash || draft.qris || draft.note || draft.refund !== "0") &&
-        <small role="status">Isian sementara. Selesaikan Tutup Hari sebelum meninggalkan halaman ini.</small>}
+      <CloseChoice kind="drinks" label="Rekonsiliasi stok" hint={stockHint}
+        state={drinkDifferences.length ? "check" : counts ? "ready" : complete ? "started" : "waiting"}
+        status={stockStatus} onClick={() => openStep("drinks")} />
+      <CloseChoice kind="cash" label="Rekonsiliasi kas"
+        hint={needsNote ? `Periksa selisih ${cashChanges}` : "Uang di laci dan QRIS"}
+        state={needsNote ? "check" : payments ? "ready" : hasCashDraft ? "started" : "waiting"}
+        status={cashStatus} onClick={() => openStep("cash")} />
+      {!open && (complete > 0 || checkedEmpty || hasCashDraft) && <div className={s.draft} role="status">
+        {counts && payments ? "Belum tersimpan. Buka Rekonsiliasi kas untuk meninjau dan menyimpan." :
+          "Isian belum tersimpan. Lengkapi kedua langkah sebelum keluar."}
+      </div>}
     </div>
     <dialog className={s.dialog} ref={dialog} aria-labelledby={id} onCancel={e => { e.preventDefault(); if (!pending) onDismiss(); }}>
       {open && <form onSubmit={submit} noValidate aria-busy={pending}>
@@ -156,7 +190,7 @@ export function OperatorClose({ locationId, plan, cashDay, cashSales, qrisSales,
           <div className={s.bar}>
             <button type="button" disabled={pending} onClick={() => stock || fromCash ? onDismiss() : openStep("drinks")}>← Kembali</button>
             <time dateTime={plan.business_date}>{displayDate.format(new Date(plan.business_date + "T12:00:00Z"))}</time>
-            <button type="button" aria-label="Tutup formulir" disabled={pending} onClick={onDismiss}>×</button>
+            <button type="button" aria-label="Tutup formulir" disabled={pending} onClick={onDismiss}><X size={21} aria-hidden="true" /></button>
           </div>
           <div className={s.steps} aria-hidden="true"><i/><i data-active={!stock}/></div>
           <div className={s.title}><h2 tabIndex={-1} id={id} ref={heading}>{stock ? "Rekonsiliasi stok" : "Rekonsiliasi kas"}</h2>
@@ -165,7 +199,7 @@ export function OperatorClose({ locationId, plan, cashDay, cashSales, qrisSales,
         <fieldset className={s.body} disabled={pending} key={step}>
           {error && <div className={s.error} role="alert" tabIndex={-1}>{error}</div>}
           {stock ? <>
-            {plan.drinks.length > 0 ? <p>Isi sisa minuman jadi di dapur dalam porsi. Tetap isi realisasi saat stok sistem 0.</p> :
+            {plan.drinks.length > 0 ? <p>Isi sisa minuman di dapur dalam porsi, meski stok sistem 0. Kalau habis, pilih Habis.</p> :
               <label className={s.empty}><input type="checkbox" required checked={checkedEmpty}
                 onChange={e => { setCheckedEmpty(e.target.checked); setValidation(""); }}/>
                 Belum ada menu aktif. Saya sudah memeriksa dapur dan tidak ada sisa minuman.</label>}
@@ -180,7 +214,7 @@ export function OperatorClose({ locationId, plan, cashDay, cashSales, qrisSales,
               return <section className={s.card} key={row.recipe_id} aria-label={row.name}>
                 <div className={s.menu}>
                   {row.name.trim().toLowerCase() === "americano" ?
-                    <Image src="/menu/americano.webp" alt="" width={40} height={44} /> : <Mark stock/>}
+                    <Image src="/menu/americano.webp" alt="" width={40} height={44} /> : <CupArt name={row.name} className={s.drinkIcon} />}
                   <strong>{row.name}</strong><small>porsi</small>
                 </div>
                 <div className={s.count}>

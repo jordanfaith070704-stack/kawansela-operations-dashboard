@@ -451,3 +451,11 @@
 .closePage time { font-size: 15px; color: var(--muted); }
 .closePage .difference { color: var(--red); font-weight: 700; }
 .closePage .matched { color: var(--green); font-weight: 700; }
+
+.closeDate { display: flex; align-items: center; gap: 7px; }
+.closeDate svg { color: var(--green); }
+.closePage .cashNotes { border-radius: 16px; padding-block: 4px; margin-top: 3px; }
+.cashNotes > summary { display: flex; gap: 10px; align-items: center; color: var(--green); list-style: none; }
+.cashNotes > summary::-webkit-details-marker { display: none; }
+.cashNotes > summary svg:last-child { margin-left: auto; }
+.cashNotes[open] > summary svg:last-child { transform: rotate(180deg); }

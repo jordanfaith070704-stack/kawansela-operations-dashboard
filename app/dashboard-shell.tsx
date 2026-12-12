@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, ChartNoAxesCombined, ClipboardCheck, LayoutGrid, LogOut, Package, Store, Users } from "lucide-react";
+import { ChartNoAxesCombined, ClipboardCheck, LayoutGrid, LogOut, Package, Store, Users } from "lucide-react";
 import { Wordmark } from "./wordmark";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -18,7 +18,7 @@ import { coachTools, type CoachTool } from "./coach-tools";
 import { OperatorBusinessReport } from "./operator-business-report";
 import { OperatorOperations, type StockSection } from "./operator-operations";
 import { MasterCatalog } from "./master-catalog";
-import { MasterBusinessReport, MasterReports } from "./master-reports";
+import { MasterReports } from "./master-reports";
 import { AccountSettings } from "./account-settings";
 import styles from "./shell-v10.module.css";
 
@@ -62,18 +62,10 @@ function rootView(route: DashboardRoute): string {
 function scrollToTop() {
   window.scrollTo({ top: 0, behavior: "instant" });
 }
-const masterSections = {
-  Ringkasan: "RINGKASAN JARINGAN",
-  Lokasi: "PENGATURAN LOKASI",
-  Katalog: "RESEP, BAHAN & KEMASAN",
-  "Laporan & Audit": "LAPORAN & AUDIT",
-  Coach: "COACH",
-  "Pengaturan Akun": "PENGATURAN AKUN",
-};
-const masterNav = Object.keys(masterSections) as Array<keyof typeof masterSections>;
+const masterNav = ["Ringkasan", "Lokasi", "Katalog", "Laporan & Audit", "Pengaturan Akun"] as const;
 const masterIcons = {
   Ringkasan: LayoutGrid, Lokasi: Store, Katalog: Package,
-  "Laporan & Audit": ChartNoAxesCombined, Coach: BookOpen, "Pengaturan Akun": Users,
+  "Laporan & Audit": ChartNoAxesCombined, "Pengaturan Akun": Users,
 };
 function MasterIcon({ item }: { item: keyof typeof masterIcons }) {
   const Icon = masterIcons[item];
@@ -81,7 +73,7 @@ function MasterIcon({ item }: { item: keyof typeof masterIcons }) {
 }
 const masterMobileLabels = {
   Ringkasan: "Ringkasan", Lokasi: "Gerobak", Katalog: "Katalog",
-  "Laporan & Audit": "Laporan", Coach: "Coach", "Pengaturan Akun": "Akun",
+  "Laporan & Audit": "Laporan", "Pengaturan Akun": "Akun",
 };
 
 export function DashboardShell({
@@ -192,7 +184,7 @@ export function DashboardShell({
       <main className={styles.main}>
         <div className={styles.pageBar} data-root-page={!parent || undefined} data-coach-tool={active === "Coach" ? route.coachTool : undefined}>
           <div>
-            {(!isMaster || active === "Coach") && backLabel ? (
+            {!isMaster && backLabel ? (
               <button data-ui="back" className={styles.operatorBack} type="button" onClick={goBack}>
                 <span aria-hidden="true">←</span>
                 Kembali ke {backLabel}
@@ -229,8 +221,6 @@ export function DashboardShell({
           <MasterCatalog key={route.masterCatalog ?? "recipes"} initialTab={route.masterCatalog ?? "recipes"} onBack={parent ? goBack : undefined} />
         ) : isMaster && active === "Laporan & Audit" ? (
           <MasterReports onOpenCart={(id) => openChild("Lokasi", { masterLocationId: id })} />
-        ) : isMaster && active === "Coach" ? (
-          <MasterBusinessReport tool={route.coachTool} onOpenTool={coachTool => openChild("Coach", { coachTool })} />
         ) : isMaster && active === "Lokasi" ? (
           <LocationWizard key={route.masterLocationId ?? "list"} initialLocationId={route.masterLocationId} initialSection={route.masterCartSection} closeDate={route.masterCloseDate}
             onOpenAccountsForCart={openAccountsForCart} onBack={parent ? goBack : undefined} backLabel={parent?.view} />

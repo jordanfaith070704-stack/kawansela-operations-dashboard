@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChevronRight, Play, Settings2 } from "lucide-react";
+import { OperatorArt } from "./operator-art";
 import { stockGuideFilms, type StockGuideFilm } from "./stock-guide-films";
 import { GuideDialog, GuideVideo } from "./guide-dialog";
 import { OperatorCoachGuide } from "./operator-coach-guide";
@@ -16,7 +18,7 @@ type Guide = { name: string; hint: string; lessons: Record<string, Lesson> };
 
 const guides = {
   kasir: {
-    name: "Kasir", hint: "Catat pesanan tunai atau QRIS",
+    name: "Kasir", hint: "Pesanan, tunai dan QRIS",
     lessons: {
       sale: {
         title: "Catat penjualan",
@@ -53,13 +55,13 @@ const guides = {
     },
   },
   stok: {
-    name: "Stok dapur", hint: "Terima barang, buat dan kelola batch",
+    name: "Stok dapur", hint: "Barang masuk dan batch minuman",
     lessons: {
       read: {
         title: "Baca stok minuman",
         film: stockGuideFilms.read,
         steps: [
-          "Stok saat ini menunjukkan berapa gelas minuman yang sudah disiapkan dan masih tersisa. Terjual hari ini menunjukkan gelas yang sudah dibeli pelanggan.",
+          "Buka Stok → Minuman. Lihat sisa gelas di Stok saat ini.",
           "Cari nama minuman untuk melihat jumlah batch, sisa gelas, dan gelas terjual.",
           "Jika cup atau tutup menipis, lihat angka siap dijual di bawah ringkasan.",
         ],
@@ -77,9 +79,9 @@ const guides = {
         title: "Buat batch minuman",
         film: stockGuideFilms.produce,
         steps: [
-          "Setelah minuman selesai diracik, buka Stok → Minuman lalu pilih Catat produksi.",
-          "Pilih resep dan isi jumlah batch yang dibuat. Contohnya, 1 batch Americano berisi 8 gelas ukuran 150 mL.",
-          "Simpan produksi. Cek tambahan gelas di stok minuman dan ketersediaan cup serta tutup.",
+          "Setelah meracik, pilih Stok → Minuman → Catat produksi.",
+          "Pilih minuman dan isi jumlah batch. Contohnya, 1 batch Americano menghasilkan 8 gelas.",
+          "Ketuk Simpan produksi. Cek sisa cup dan tutup sebelum berjualan.",
         ],
       },
       manage: {
@@ -94,7 +96,7 @@ const guides = {
     },
   },
   laporan: {
-    name: "Laporan", hint: "Lihat menu terlaris dan periksa struk",
+    name: "Laporan", hint: "Penjualan dan koreksi struk",
     lessons: {
       sales: {
         title: "Baca penjualan",
@@ -131,7 +133,7 @@ const guides = {
     },
   },
   coach: {
-    name: "Coach", hint: "Hitung HPP, target, laba dan kebutuhan stok",
+    name: "Coach", hint: "HPP, arus kas dan tren penjualan",
     lessons: {},
   },
   pengaturan: {
@@ -223,12 +225,7 @@ const guides = {
 
 type Feature = keyof typeof guides;
 type GuideSelection = { feature: Feature; lesson?: string };
-const featureIcons = {
-  kasir: "M5 3h14v8H5z M5 13h14l2 5v3H3v-3z M8 17h3 M15 17h2",
-  stok: "m3 7 9-4 9 4-9 4Z M3 7v10l9 4 9-4V7 M12 11v10",
-  laporan: "M5 3h14v18l-4-2-3 2-3-2-4 2Z M8 7h8 M8 11h4 M8 15h6",
-  coach: "M3 17V6l9-3 9 3v11l-9-3z M12 3v11 M5 20l7-3 7 3",
-} as const;
+const featureIcons = { kasir: "cash", stok: "receive", laporan: "report", coach: "coach" } as const;
 const primaryFeatures = ["kasir", "stok", "laporan", "coach"] as const;
 
 export function guideForPage(view: string, tool?: CoachTool, supplies?: boolean): GuideSelection | null {
@@ -260,9 +257,15 @@ function FeatureDialog({ selection, onClose }: DialogProps) {
   return <GeneralGuide selection={selection} onClose={onClose} />;
 }
 
-const stockChoices: StockGuideFilm[] = ["produce", "receive", "read", "manage"];
+const stockChoices = [
+  { topic: "produce", art: "produce", hint: "Catat hasil racikan" },
+  { topic: "receive", art: "receive", hint: "Bahan dan kemasan" },
+  { topic: "read", art: "drinks", hint: "Sisa gelas dan penjualan" },
+  { topic: "manage", art: "manage", hint: "Koreksi stok atau buang batch" },
+] as const;
 
 function StockGuide({ selection, onClose }: DialogProps) {
+  const [playFilm, setPlayFilm] = useState(false);
   const [topic, setTopic] = useState<StockGuideFilm | null>(() =>
     selection.lesson && Object.hasOwn(stockGuideFilms, selection.lesson) ? selection.lesson as StockGuideFilm : null
   );
@@ -277,31 +280,33 @@ function StockGuide({ selection, onClose }: DialogProps) {
   }, [topic]);
 
   return (
-    <GuideDialog title={film ? `Panduan ${film.name}` : "Panduan Stok dapur"}
+    <GuideDialog title={film ? film.name : "Panduan stok dapur"} stock
+      onBack={topic ? () => { returning.current = topic; setTopic(null); } : undefined}
       closeLabel={topic ? "Tutup" : "Kembali"} onClose={onClose}>
       {topic && film ? (
         <>
-          <button data-ui="back" className={styles.topicBack} type="button" onClick={() => {
-            returning.current = topic;
-            setTopic(null);
-          }}><span aria-hidden="true">←</span> Kembali ke Stok dapur</button>
-          <GuideVideo key={film.file} {...film} />
-          <ol className={styles.steps} aria-label={film.name}>
+          <GuideVideo key={film.file} {...film} playOnOpen={playFilm} />
+          <ol className={styles.stockSteps} aria-label={film.name}>
             {guides.stok.lessons[topic].steps.map(step => <li key={step}>{step}</li>)}
           </ol>
         </>
       ) : (
-        <>
-          <nav ref={nav} className={styles.stockChoices} aria-label="Video panduan stok dapur">
-            {stockChoices.map(choice => (
-              <button className={styles.feature} data-feature={{ produce: "kasir", receive: "stok", read: "laporan", manage: "coach" }[choice]}
-                key={choice} data-topic={choice} type="button" onClick={() => setTopic(choice)}>
-                <span aria-hidden="true" className={styles.playFilm}>▶</span>
-                <strong>{stockGuideFilms[choice].name}</strong>
+        <nav ref={nav} className={styles.stockChoices} aria-label="Video panduan stok dapur">
+          {stockChoices.map(({ topic: choice, art, hint }) => {
+            const item = stockGuideFilms[choice];
+            return (
+              <button className={styles.stockChoice} key={choice} data-topic={choice} type="button"
+                onClick={() => { setPlayFilm(true); setTopic(choice); }} aria-label={`Putar ${item.name}, ${item.seconds} detik`}>
+                <span className={styles.filmArt}><OperatorArt kind={art} /></span>
+                <span><strong>{choice === "manage" ? "Kelola batch" : item.name}</strong><small>{hint}</small></span>
+                <span className={styles.filmAction}>
+                  <span><Play size={15} fill="currentColor" aria-hidden="true" /></span>
+                  <small>0:{item.seconds}</small>
+                </span>
               </button>
-            ))}
-          </nav>
-        </>
+            );
+          })}
+        </nav>
       )}
     </GuideDialog>
   );
@@ -340,20 +345,20 @@ export function GuideDirectory() {
   const [opened, setOpened] = useState<Feature | null>(null);
   return (
     <section className={styles.directory} aria-label="Panduan per fitur">
-      <p>Pilih fitur untuk menonton panduan singkat.</p>
+      <p>Pilih fitur untuk melihat cara pakainya.</p>
       <ul aria-label="Empat panduan utama">{primaryFeatures.map(feature => <li key={feature}>
         <button className={styles.feature} data-feature={feature} type="button" onClick={() => setOpened(feature)}
           aria-label={`Panduan ${guides[feature].name}`} aria-haspopup="dialog">
-          <svg className={styles.featureIcon} aria-hidden="true" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d={featureIcons[feature]} />
-          </svg>
-          <span><strong>Panduan {guides[feature].name}</strong><small>{guides[feature].hint}</small></span>
+          <span className={styles.featureTop}>
+            <OperatorArt kind={featureIcons[feature]} className={styles.featureIcon} />
+            <ChevronRight size={18} aria-hidden="true" />
+          </span>
+          <span><strong>{guides[feature].name}</strong><small>{guides[feature].hint}</small></span>
         </button>
       </li>)}</ul>
       <div className={styles.more}>
         <button type="button" className={styles.intro} aria-haspopup="dialog" onClick={() => setOpened("pengaturan")}>
-          Panduan Pengaturan
+          <Settings2 size={20} aria-hidden="true" /> Panduan Pengaturan <ChevronRight size={18} aria-hidden="true" />
         </button>
       </div>
       {opened && <FeatureDialog selection={{ feature: opened }} onClose={() => setOpened(null)} />}

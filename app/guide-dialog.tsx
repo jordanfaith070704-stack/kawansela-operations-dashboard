@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, X } from "lucide-react";
 import styles from "./operator-feature-guide.module.css";
 
-export function GuideDialog({ title, onClose, closeLabel = "Kembali", children }: {
+export function GuideDialog({ title, onClose, closeLabel = "Kembali", onBack, stock = false, children }: {
   title: string;
   onClose: () => void;
   closeLabel?: string;
+  onBack?: () => void;
+  stock?: boolean;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
@@ -28,26 +31,34 @@ export function GuideDialog({ title, onClose, closeLabel = "Kembali", children }
     heading.current?.focus({ preventScroll: true });
   }, [title]);
 
-  return <dialog ref={panel} className={styles.dialog} aria-labelledby={titleId}
+  return <dialog ref={panel} className={styles.dialog} data-stock={stock || undefined} aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <div className={styles.head}>
+      {stock && <button type="button" className={styles.dialogIcon} onClick={onBack ?? onClose}
+        aria-label={onBack ? "Kembali ke panduan stok dapur" : "Kembali"}><ArrowLeft size={21} aria-hidden="true" /></button>}
       <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
-      <button data-ui="compact" className={styles.back} type="button" onClick={onClose}>{closeLabel}</button>
+      {stock ? onBack && <button type="button" className={styles.dialogIcon} aria-label="Tutup panduan" onClick={onClose}>
+        <X size={21} aria-hidden="true" />
+      </button> : <button data-ui="compact" className={styles.back} type="button" onClick={onClose}>{closeLabel}</button>}
     </div>
     {children}
   </dialog>;
 }
 
-export function GuideVideo({ name, file, transcript }: {
-  name: string; file: string; transcript: readonly string[];
+export function GuideVideo({ name, file, transcript, playOnOpen = false }: {
+  name: string; file: string; transcript: readonly string[]; playOnOpen?: boolean;
 }) {
   const player = useRef<HTMLVideoElement>(null);
   const textGuide = useRef<HTMLDetailsElement>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     const video = player.current;
+    if (playOnOpen && video) {
+      // The user tapped a play button. Native controls remain usable if playback is denied.
+      void video.play().catch(() => {});
+    }
     return () => { video?.pause(); };
-  }, []);
+  }, [playOnOpen]);
   return <>
     <video ref={player} className={styles.video} width={528} height={548} controls playsInline preload="none"
       aria-label={`Video panduan ${name}`} poster={`/panduan/${file}.webp`} src={`/panduan/${file}.mp4`}

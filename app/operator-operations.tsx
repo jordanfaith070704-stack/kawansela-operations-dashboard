@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CalendarDays, ChevronDown, NotebookText } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { OperatorActions, type StockCountPlan } from "./operator-actions";
 import { discardableExpired, nextBatchExpiry } from "@/lib/operator-batch-expiry";
@@ -764,7 +765,7 @@ export function OperatorOperations({
     .toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "UTC" });
   return (
     <div className={`${styles.wrap} ${styles.closePage}`}>
-      {closeDate && <time dateTime={drinkClosePlan?.business_date}>{closeDate}</time>}
+      {closeDate && <time className={styles.closeDate} dateTime={drinkClosePlan?.business_date}><CalendarDays size={17} aria-hidden="true" />{closeDate}</time>}
       {closeConflict && !loading && !closeError && <div className={styles.warning} role="alert">{closeConflict}</div>}
       {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Hasil stok dan kas tersimpan. Jumlah batch tetap sama.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button data-ui="secondary" type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : null}
       {/* Keep the drink draft mounted during a cash refresh. A different date,
@@ -807,8 +808,8 @@ export function OperatorOperations({
           </div>
         ))}
       </article>}
-      {!loading && !closeError && <details className={styles.panel} onToggle={event => setShowCashLedger(event.currentTarget.open)}>
-        <summary>Catatan kas hari ini</summary>
+      {!loading && !closeError && <details className={`${styles.panel} ${styles.cashNotes}`} onToggle={event => setShowCashLedger(event.currentTarget.open)}>
+        <summary><NotebookText size={20} aria-hidden="true" />Catatan kas hari ini<ChevronDown size={19} aria-hidden="true" /></summary>
         <p>{quantity.format(closeStatus.sales)} baris penjualan tercatat hari ini.</p>
         {showCashLedger && <OperatorCashDay key={locationId} locationId={locationId} onCommitted={refresh} />}
       </details>}

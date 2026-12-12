@@ -4,8 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SalesView } from "./sales-view";
-import type { CoachTool } from "./coach-tools";
-import { OperatorBusinessReport } from "./operator-business-report";
 import styles from "./master-reports.module.css";
 
 type AuditRow = {
@@ -70,6 +68,11 @@ export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string)
   return (
     <div className={styles.wrap}>
       <SalesView locationId={null} master onOpenCart={onOpenCart} />
+
+      <a className={styles.sheetLink} href={sheetUrl} target="_blank" rel="noopener noreferrer">
+        <span><strong>Arsip penjualan di Google Sheets</strong><small>Salinan data per lokasi. Lihat laporan di atas untuk angka terbaru.</small></span>
+        <ExternalLink aria-hidden="true" size={19} />
+      </a>
 
       <details className={styles.auditDetails} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary><span>Audit operasional</span><strong>Lihat aktivitas terbaru →</strong></summary>
@@ -148,55 +151,4 @@ function labelEntity(entity: string) {
   return labels[entity] ?? entity.replaceAll("_", " ");
 }
 
-type BusinessLocation = { id: string; code: string; name: string };
-
 const sheetUrl = "https://docs.google.com/spreadsheets/d/1RVWjgQBtap4ZEYDLmMK4uTUmoHHSLoJwASODdH8Ux7Q/edit#gid=1011395627";
-
-export function MasterBusinessReport({ tool, onOpenTool }: { tool?: CoachTool; onOpenTool: (tool: CoachTool) => void }) {
-  const [locations, setLocations] = useState<BusinessLocation[]>([]);
-  const [selected, setSelected] = useState("");
-  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setState("loading");
-    async function load() {
-      try {
-        const { data, error } = await createClient().from("locations")
-          .select("id,code,name").eq("is_active", true).is("archived_at", null)
-          .order("name").abortSignal(controller.signal);
-        if (controller.signal.aborted) return;
-        if (error) throw error;
-        const active: BusinessLocation[] = data ?? [];
-        setLocations(active);
-        setSelected((active.find(location => location.code !== "DEMO-001") ?? active[0])?.id ?? "");
-        setState("ready");
-      } catch {
-        if (!controller.signal.aborted) setState("error");
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [attempt]);
-
-  return (
-    <section className={styles.wrap}>
-      {!selected && state !== "loading" && <a className={styles.sheetLink}
-        href={sheetUrl}
-        target="_blank" rel="noopener noreferrer">
-        <span><strong>Spreadsheet penjualan</strong><small>Analisis penjualan per lokasi dan menu di Google Sheets.</small></span>
-        <ExternalLink aria-hidden="true" size={18} />
-      </a>}
-      <div className={styles.locationFilter}>
-        {state === "loading" && <p role="status">Memuat lokasi…</p>}
-        {state === "error" && <p role="alert">Lokasi belum bisa dimuat. <button data-ui="compact" type="button" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></p>}
-        {state === "ready" && (locations.length ? <label>Lihat usaha per lokasi
-          <select value={selected} onChange={event => setSelected(event.target.value)}>
-            {locations.map(location => <option key={location.id} value={location.id}>{location.name} · {location.code}</option>)}
-          </select>
-        </label> : <p>Belum ada lokasi aktif.</p>)}
-      </div>
-      {selected && <OperatorBusinessReport key={selected} locationId={selected} tool={tool} onOpenTool={onOpenTool} sheetUrl={sheetUrl} />}
-    </section>
-  );
-}

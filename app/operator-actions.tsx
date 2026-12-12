@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { ChevronDown, Play } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { entryUnits, toBaseQuantity, type ConversionResult, type EntryUnit } from "@/lib/operator-units";
 import { OperatorClose } from "./operator-close";
@@ -242,15 +243,13 @@ function StockInputGuide({ topic }: { topic: StockGuideFilm }) {
   return <div className={styles.inputGuide}>
     <button ref={toggle} type="button" className={styles.guideToggle} aria-expanded={open} aria-controls={panelId}
       onClick={() => setOpen(value => !value)}>
-      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none">
-        <circle cx="12" cy="12" r="10" fill="#ffcb98" /><path d="m10 7 7 5-7 5z" fill="currentColor" />
-      </svg>
-      <span>Cara input · {film.name}</span>
-      <span aria-hidden="true" className={styles.disclosureMark}>{open ? "−" : "+"}</span>
+      <span className={styles.play}><Play size={14} fill="currentColor" aria-hidden="true" /></span>
+      <span>{open ? "Tutup video" : "Lihat cara mengisi"} · {film.seconds} detik</span>
+      <ChevronDown size={19} aria-hidden="true" className={styles.disclosureMark} />
     </button>
     <div id={panelId} hidden={!open}>
       {open && <div className={styles.guideBody}>
-        <GuideVideo {...film} />
+        <GuideVideo {...film} playOnOpen />
         <button type="button" className={styles.resumeInput} onClick={() => {
           setOpen(false);
           toggle.current?.focus();

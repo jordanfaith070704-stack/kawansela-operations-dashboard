@@ -17,8 +17,7 @@
   text-decoration: none;
 }
 .sheetLink { width: 100%; text-align: left; cursor: pointer; font: inherit; }
-.locationFilter label { display: grid; gap: 8px; font-weight: 700; }
-.locationFilter select { width: 100%; min-width: 0; max-width: 32rem; min-height: 50px; padding: 10px; font: inherit; color: var(--green); border: 1px solid #baa890; border-radius: 12px; background: var(--paper); }
+.sheetLink svg { flex: none; }
 .sheetLink strong, .sheetLink small { display: block; }
 .sheetLink small { margin-top: 4px; color: var(--muted); }
 .sheetLink:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

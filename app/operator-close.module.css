@@ -1,15 +1,50 @@
-.choices { display: grid; gap: 12px; }
+.choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .choice {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 13px; align-items: center;
-  width: 100%; min-height: 88px; padding: 14px 18px 14px 14px; text-align: left;
-  border: 1px solid #b7c9af; border-radius: 17px; background: #e8eee2; color: var(--green);
+  --accent: var(--green);
+  --edge: #b8cbb1;
+  --chip: #fffdf8;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 5px;
+  align-items: center;
+  width: 100%;
+  padding: 15px 16px 17px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: #e2eddb;
+  color: var(--accent);
+  box-shadow: 0 3px 0 var(--edge);
+  text-align: left;
 }
-.choice + .choice { color: #52351c; background: #ffebcf; border-color: #e3bb92; }
-.icon { display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid #15181122; background: #ffffff91; border-radius: 13px; }
-.choice strong, .choice small { display: block; }
-.choice strong { font-size: 18px; line-height: 1.24; }
-.choice small { font-size: 14px; margin-top: 4px; line-height: 1.35; }
-.choice::after { content: ""; height: 9px; width: 9px; border-right: 2px solid; border-top: 2px solid; transform: rotate(45deg); }
+.choice[data-kind="cash"] {
+  --accent: #522e1b;
+  --edge: #e1bb93;
+  --chip: var(--ink);
+  background: #ffe4c7;
+}
+.choiceHeading { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 0 36px 7px 0; }
+.stepBadge {
+  border-radius: 8px; padding: 4px 9px; color: var(--chip); background: var(--green);
+  font-size: 13px; font-weight: 700; line-height: 1.3;
+}
+.choice[data-kind="cash"] .stepBadge { background: var(--brand); }
+.choiceStatus { display: flex; align-items: center; gap: 4px; font: 600 13px/1.3 var(--body-font); }
+.choice[data-state="ready"] .choiceStatus { color: var(--green); font-weight: 700; }
+.choice[data-state="check"] .choiceStatus { color: var(--red); font-weight: 700; }
+.choice strong { grid-column: 1; font-size: clamp(20px, 5.6vw, 25px); letter-spacing: -.035em; line-height: 1.12; align-self: end; }
+.hint { grid-column: 1; font: 500 14px/1.32 var(--body-font); overflow-wrap: anywhere; align-self: start; }
+.art { grid-column: 2; grid-row: 2 / 4; width: clamp(67px, 20vw, 96px); height: auto; margin-top: 0; }
+.next {
+  grid-row: 1; grid-column: 2; justify-self: end; align-self: start; display: inline-grid;
+  place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid currentColor;
+  background: #fffdf867;
+}
+.draft { font-size: 14px; line-height: 1.45; color: #61441d; padding: 10px 12px; background: #fff3d4; border-radius: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .choice, .next { transition: transform .16s ease, box-shadow .16s ease; }
+  .choice:active { transform: translateY(2px); box-shadow: none; }
+  .choice:hover .next { transform: translateX(2px); }
+}
 .dialog {
   --pad: 18px; padding: 0; color: var(--ink); background: var(--paper);
   width: min(520px, 100%); max-width: none; max-height: calc(100dvh - 30px); border-radius: 22px;
@@ -40,7 +75,7 @@
 .card { border: 1px solid #c8d3bf; background: #fff; border-radius: 16px; overflow: clip; }
 .menu, .cashTitle { color: var(--green); background: #e8eee2; padding: 9px 13px; font-size: 18px; }
 .menu img { object-fit: contain; }
-.menu svg { margin: 0 7px; flex: none; }
+.menu .drinkIcon { width: 40px; height: 44px; flex: none; }
 .menu small { font-size: 14px; margin-left: auto; }
 .count { display: grid; grid-template-columns: 1fr 1.12fr 1fr; align-items: start; gap: 6px; padding: 15px 8px 12px; }
 .count > * { display: grid; gap: 6px; min-width: 0; font-size: 14px; color: var(--muted); text-align: center; }
@@ -93,8 +128,10 @@
   .dialog { position: fixed; inset: auto 0 0; margin: 0 auto; border-radius: 22px 22px 0 0; max-height: calc(100dvh - 12px); --pad: 16px; }
 }
 @media (max-width: 356px) {
-  .choice { gap: 9px; padding-left: 10px; }
-  .choice strong { font-size: 16px; }
+  .choice { padding: 12px; }
+  .choiceHeading { gap: 5px; }
+  .choiceStatus, .stepBadge { font-size: 12px; }
+  .hint { font-size: 13px; }
   .dialog { --pad: 11px; }
   .count > * { font-size: 13px; }
   .count .diff[data-tone="empty"] { font-size: 12px; }

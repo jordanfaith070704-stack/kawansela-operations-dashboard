@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { CoachTool } from "./coach-tools";
 import { CoachToolGrid } from "./coach-tool-grid";
@@ -522,7 +521,6 @@ export function OperatorBusinessReport({
   onOpenStock,
   onReceive,
   onDailyClose,
-  sheetUrl,
 }: {
   locationId: string;
   tool?: CoachTool;
@@ -530,7 +528,6 @@ export function OperatorBusinessReport({
   onOpenStock?: (section: StockSection) => void;
   onReceive?: () => void;
   onDailyClose?: () => void;
-  sheetUrl?: string;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [calculatorVisited, setCalculatorVisited] = useState(tool === "hpp");
@@ -617,16 +614,6 @@ export function OperatorBusinessReport({
                 </>
               )}
             </>
-          )}
-          {tool === "menus" && sheetUrl && (
-            <a
-              className={styles.sheetLink}
-              href={sheetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Buka salinan tersimpan di Google Sheets <ExternalLink aria-hidden="true" size={18} />
-            </a>
           )}
         </div>
       )}

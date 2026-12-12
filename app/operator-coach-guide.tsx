@@ -74,16 +74,16 @@ const topics: Record<CoachTool, VideoLesson[]> = {
   ],
   menus: [
     {
-      title: "Baca grafik dan menu terlaris",
+      title: "Menu terlaris, jam dan hari ramai",
       file: "coach-tren",
       transcript: [
-        "Pilih Hari ini atau 7 hari terakhir untuk melihat tren.",
-        "Pada grafik harian, pilih menu atau ketuk hari untuk membuka penjualannya.",
-        "Periksa menu terlaris dan jam paling ramai.",
+        "Buka Tren penjualan. Dalam 7 hari sampai kemarin, terjual 48 gelas. Americano paling laku dan jam paling ramai mulai pukul 09.00.",
+        "Ketuk batang hari Minggu. Dari 12 gelas yang terjual, 10 di antaranya Americano dan 2 Kopi Susu Gula Aren.",
+        "Ketuk Hari ini untuk melihat menu terlaris dan jam paling ramai hari ini.",
       ],
       steps: [
-        "Pilih Hari ini atau 7 hari terakhir. Lihat menu terlaris dan jam ramai sesuai waktu lokasi.",
-        "Di grafik mingguan, gunakan Menu di grafik untuk memilih minuman. Ketuk satu hari untuk melihat menu yang terjual pada hari itu.",
+        "Pilih 7 hari terakhir untuk membandingkan hari sampai kemarin. Pilih Hari ini untuk melihat penjualan yang sedang berjalan.",
+        "Ketuk Menu terlaris atau Jam paling ramai untuk melihat rinciannya. Di grafik harian, pilih satu hari untuk melihat menu yang terjual.",
         "Buka Bandingkan menu per minggu untuk melihat perubahan penjualan dan margin sebelum menambah produksi.",
       ],
     },

@@ -295,7 +295,6 @@
   display: none;
 }
 .tool:focus-visible,
-.sheetLink:focus-visible,
 .screen summary:focus-visible {
   outline: 3px solid #304d3b;
   outline-offset: 2px;
@@ -314,8 +313,7 @@
 }
 .panel,
 .decision,
-.export,
-.sheetLink {
+.export {
   min-width: 0;
   overflow-wrap: anywhere;
   padding: clamp(15px, 3vw, 22px);
@@ -343,8 +341,7 @@
 }
 .primary,
 .secondary,
-.retry,
-.sheetLink {
+.retry {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -362,11 +359,6 @@
   background: #ff752b;
   color: #201c14;
   border-color: #342e22;
-}
-.sheetLink {
-  margin: 0;
-  text-decoration: none;
-  justify-content: space-between;
 }
 .stockAction {
   border-top: 1px solid var(--line);

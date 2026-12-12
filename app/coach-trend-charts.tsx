@@ -6,21 +6,12 @@ import { RefreshButton } from "./live-status";
 import live from "./live-sales-panel.module.css";
 import styles from "./coach-trend-charts.module.css";
 
-type Menu = { id: string | null; name: string; cups: number };
-type Day = { date: string; open: boolean; cups: number; menus: Menu[] };
-type Hour = { hour: number; today: number; current: number; previous: number };
-type TrendData = {
-  asOf: string;
-  timezone: string;
-  today: string;
-  start: string;
-  end: string;
-  previousStart: string;
-  previousEnd: string;
-  days: Day[];
-  hours: Hour[];
-};
+import { CalendarDays, ChevronDown, Clock3, CupSoda, type LucideIcon } from "lucide-react";
+import { salesTrends, rankMenus, type Day, type Menu, type TrendData } from "@/lib/coach-trends";
 
+const fullDay = new Intl.DateTimeFormat("id-ID", {
+  weekday: "long", day: "numeric", month: "short", timeZone: "UTC",
+});
 const number = new Intl.NumberFormat("id-ID");
 const weekday = new Intl.DateTimeFormat("id-ID", {
   weekday: "short",
@@ -125,24 +116,12 @@ function useTrends(locationId: string, today: boolean) {
   return { data, busy, failed, refresh: () => reload.current() };
 }
 
-function MenuRanking({ days, label }: { days: Day[]; label: string }) {
+function MenuRanking({ ranked, label }: { ranked: Menu[]; label: string }) {
   const [expanded, setExpanded] = useState(false);
-  const byId = new Map<string | null, Menu>();
-  for (const day of days) {
-    for (const menu of day.menus) {
-      if (menu.cups <= 0) continue;
-      const old = byId.get(menu.id);
-      byId.set(menu.id, { ...menu, cups: menu.cups + (old?.cups ?? 0) });
-    }
-  }
-  const ranked = [...byId.values()].sort(
-    (a, b) => b.cups - a.cups || a.name.localeCompare(b.name, "id"),
-  );
   const first = ranked[0]?.cups ?? 0;
   const leaders = ranked.filter((m) => m.cups === first).length;
   return (
-    <section className={styles.section} aria-label="Peringkat menu">
-      <h3>Menu terlaris</h3>
+    <section aria-label="Peringkat menu">
       <p className={styles.note}>
         {label}
         {leaders > 1 ? ` · ${leaders} menu sama laris di urutan pertama` : ""}
@@ -207,8 +186,7 @@ function DailyBars({
   const leaders = series.filter((d) => peak > 0 && d.cups === peak);
   const missingDays = days.some((d) => !d.open && !d.cups);
   return (
-    <section className={styles.section} aria-label="Penjualan per hari">
-      <h3>Gelas terjual per hari</h3>
+    <section aria-label="Penjualan per hari">
       {menus.size > 1 && (
         <label className={styles.chartFilter}>
           <span>Menu di grafik</span>
@@ -227,7 +205,7 @@ function DailyBars({
           </select>
         </label>
       )}
-      {peak > 0 && (
+      {selectedMenu && peak > 0 && (
         <p className={styles.note}>
           Paling ramai{" "}
           <b>
@@ -273,8 +251,11 @@ function DailyBars({
   );
 }
 
-function PeakHours({ data, today }: { data: TrendData; today: boolean }) {
-  const key = today ? "today" : "current";
+function PeakHours({ data, today, series }: {
+  data: TrendData;
+  today: boolean;
+  series: ReturnType<typeof salesTrends>;
+}) {
   const currentHour = Number(
     new Intl.DateTimeFormat("en-GB", {
       timeZone: data.timezone,
@@ -282,91 +263,130 @@ function PeakHours({ data, today }: { data: TrendData; today: boolean }) {
       hourCycle: "h23",
     }).format(new Date(data.asOf)),
   );
-  const hours = data.hours.filter((h) => !today || h.hour <= currentHour);
-  const peak = Math.max(0, ...hours.map((h) => h[key]));
-  const busiest = hours.filter((h) => h[key] === peak && peak > 0);
-  const first = busiest.slice(0, 2);
+  const peak = series.peakHours[0]?.cups ?? 0;
   return (
-    <section className={styles.section} aria-label="Jam paling ramai">
-      <h3>Jam paling ramai</h3>
+    <section aria-label="Penjualan per jam">
       <p className={styles.note}>
         {today ? "Hari ini" : "Total selama 7 hari"} · waktu lokasi
       </p>
-      {busiest.length ? (
-        <>
-          <p className={styles.peak}>
-            <strong>{first.map((h) => hourLabel(h.hour)).join(" dan ")}</strong>
-            {busiest.length > 2 ? ` +${busiest.length - 2} jam lain` : ""}
-            <span>
-              {number.format(peak)} gelas
-              {busiest.length > 1 ? " per jam tersebut" : ""}
-            </span>
-          </p>
-          <div className={styles.hours} aria-hidden="true">
-            {data.hours.map((h) => (
-              <span key={h.hour} data-future={today && h.hour > currentHour}>
-                <i
-                  data-peak={h[key] === peak}
-                  style={{
-                    height: h[key] > 0 ? (100 * h[key]) / peak + "%" : 0,
-                  }}
-                />
-              </span>
+      <div className={styles.hours} aria-hidden="true">
+        {series.hours.map((h) => (
+          <span key={h.hour} data-future={today && h.hour > currentHour}>
+            <i
+              data-peak={h.cups === peak}
+              style={{
+                height: h.cups > 0 ? (100 * h.cups) / peak + "%" : 0,
+              }}
+            />
+          </span>
+        ))}
+      </div>
+      <div className={styles.axis} aria-hidden="true">
+        <span>00</span>
+        <span>06</span>
+        <span>12</span>
+        <span>18</span>
+        <span>23</span>
+      </div>
+      <details className={styles.hourDetail}>
+        <summary>Lihat jam penjualan</summary>
+        <ul>
+          {series.hours
+            .filter((h) => h.cups > 0)
+            .map((h) => (
+              <li key={h.hour}>
+                <span>
+                  {hourLabel(h.hour)}
+                  {h.cups === peak && " · puncak"}
+                </span>
+                <b>{number.format(h.cups)} gelas</b>
+              </li>
             ))}
-          </div>
-          <div className={styles.axis} aria-hidden="true">
-            <span>00</span>
-            <span>06</span>
-            <span>12</span>
-            <span>18</span>
-            <span>23</span>
-          </div>
-          <details className={styles.hourDetail}>
-            <summary>Lihat jam penjualan</summary>
-            <ul>
-              {hours
-                .filter((h) => h[key] > 0)
-                .map((h) => (
-                  <li key={h.hour}>
-                    <span>
-                      {hourLabel(h.hour)}
-                      {h[key] === peak && " · puncak"}
-                    </span>
-                    <b>{number.format(h[key])} gelas</b>
-                  </li>
-                ))}
-            </ul>
-          </details>
-        </>
-      ) : (
-        <p className={styles.empty}>
-          Jam ramai akan terlihat setelah ada penjualan.
-        </p>
-      )}
+        </ul>
+      </details>
     </section>
   );
 }
 
+function Highlight({ icon: Icon, title, entries, open = false, children }: {
+  icon: LucideIcon;
+  title: string;
+  entries: { label: string; cups: number }[];
+  open?: boolean;
+  children: React.ReactNode;
+}) {
+  const first = entries[0];
+  if (!first) return null;
+  return (
+    <details className={styles.highlight} open={open}>
+      <summary>
+        <span className={styles.icon}><Icon size={20} aria-hidden="true" /></span>
+        <span className={styles.answer}>
+          <span>{title}</span>
+          <strong>{first.label}{entries.length > 1 && ` +${entries.length - 1} lainnya`}</strong>
+        </span>
+        <span className={styles.count}>
+          <b>{number.format(first.cups)}</b> gelas
+          {entries.length > 1 && <small>masing-masing</small>}
+        </span>
+        <ChevronDown className={styles.arrow} size={17} aria-hidden="true"/>
+      </summary>
+      <div className={styles.detail}>{children}</div>
+    </details>
+  );
+}
+
+function Highlights({ data, today }: { data: TrendData; today: boolean }) {
+  const [selected, setSelected] = useState("");
+  const series = salesTrends(data, today);
+  const { days, menus, cups, topMenus, peakDays, peakHours } = series;
+  const chosen = days.find((d) => d.date === selected);
+  const previous = data.days.filter(
+      (d) => d.date >= data.previousStart && d.date <= data.previousEnd,
+  );
+  const period = today
+    ? fullDay.format(calendar(data.today))
+    : shortDate.formatRange(calendar(data.start), calendar(data.end));
+  const todayCups = data.days.find(d => d.date === data.today)?.cups ?? 0;
+  return <>
+    <div className={styles.total}>
+      <span>{period}{!today && " · sampai kemarin"}</span>
+      <strong>{number.format(cups)} <small>gelas terjual</small></strong>
+      {!today && previous.some(d => d.open || d.cups > 0) && (
+        <span>Sebelumnya {number.format(total(previous))} gelas · {shortDate.formatRange(
+          calendar(data.previousStart), calendar(data.previousEnd),
+        )}</span>
+      )}
+    </div>
+    {!cups ? <p className={styles.empty}>
+      {today ? "Belum ada gelas terjual hari ini." : "Belum ada gelas terjual selama 7 hari hingga kemarin."}
+      {!today && todayCups > 0 && " Pilih Hari ini untuk melihat penjualan terbaru."}
+    </p> : <>
+      <Highlight title="Menu terlaris" icon={CupSoda}
+        entries={topMenus.map(m => ({ label: m.name, cups: m.cups }))}>
+        <MenuRanking ranked={menus} label={period}/>
+      </Highlight>
+      <Highlight title="Jam paling ramai" icon={Clock3}
+        entries={peakHours.map(h => ({ label: hourLabel(h.hour), cups: h.cups }))}>
+        <PeakHours data={data} today={today} series={series} />
+      </Highlight>
+      {!today && <Highlight title="Hari paling ramai" icon={CalendarDays} open
+        entries={peakDays.map(d => ({ label: fullDay.format(calendar(d.date)), cups: d.cups }))}>
+        <DailyBars days={days} selected={chosen?.date ?? ""} select={setSelected} />
+        {chosen && <div className={styles.chosen} aria-live="polite">
+          <MenuRanking key={chosen.date} ranked={rankMenus([chosen])} label={dayLabel(chosen)} />
+          <button className={styles.link} type="button" onClick={() => setSelected("")}>
+            Tutup rincian hari
+          </button>
+        </div>}
+      </Highlight>}
+    </>}
+  </>;
+}
+
 export function CoachTrendCharts({ locationId }: { locationId: string }) {
   const [today, setToday] = useState(false);
-  const [selected, setSelected] = useState("");
   const { data, busy, failed, refresh } = useTrends(locationId, today);
-  const days =
-    data?.days.filter((d) =>
-      today
-        ? d.date === data.today
-        : d.date >= data.start && d.date <= data.end,
-    ) ?? [];
-  const chosen = days.find((d) => d.date === selected);
-  const previous =
-    data?.days.filter(
-      (d) => d.date >= data.previousStart && d.date <= data.previousEnd,
-    ) ?? [];
-  const period = !data
-    ? ""
-    : today
-      ? shortDate.format(calendar(data.today))
-      : shortDate.formatRange(calendar(data.start), calendar(data.end));
   const asOf =
     data &&
     new Intl.DateTimeFormat("id-ID", {
@@ -375,77 +395,28 @@ export function CoachTrendCharts({ locationId }: { locationId: string }) {
       minute: "2-digit",
       timeZoneName: "short",
     }).format(new Date(data.asOf));
-  const choose = (isToday: boolean) => {
-    setToday(isToday);
-    setSelected("");
-  };
   return (
-    <section className={styles.panel} aria-label="Tren penjualan menu">
+    <section className={styles.panel} aria-label="Tren penjualan">
       <div className={styles.head}>
-        <h2>Tren penjualan</h2>
+        <div role="group" aria-label="Periode tren" className={live.periodSwitch}>
+          <button type="button" aria-pressed={today} onClick={() => setToday(true)}>
+            Hari ini
+          </button>
+          <button type="button" aria-pressed={!today} onClick={() => setToday(false)}>
+            7 hari terakhir
+          </button>
+        </div>
         <RefreshButton busy={busy} refresh={refresh} />
       </div>
-      <div role="group" aria-label="Periode tren" className={live.periodSwitch}>
-        <button type="button" aria-pressed={today} onClick={() => choose(true)}>
-          Hari ini
-        </button>
-        <button
-          type="button"
-          aria-pressed={!today}
-          onClick={() => choose(false)}
-        >
-          7 hari terakhir
-        </button>
-      </div>
-      {data ? (
-        <>
-          <div className={styles.total}>
-            <span>{period}</span>
-            <strong>
-              {number.format(total(days))} <small>gelas terjual</small>
-            </strong>
-            {!today && previous.some((d) => d.open || d.cups > 0) && (
-              <span>
-                Sebelumnya {number.format(total(previous))} gelas ·{" "}
-                {shortDate.formatRange(
-                  calendar(data.previousStart),
-                  calendar(data.previousEnd),
-                )}
-              </span>
-            )}
-            <small>
-              {failed ? "Koneksi tertunda · data terakhir" : "Diperbarui"} pukul{" "}
-              {asOf}
-            </small>
-          </div>
-          {!today && (
-            <DailyBars
-              days={days}
-              selected={chosen?.date ?? ""}
-              select={setSelected}
-            />
-          )}
-          <MenuRanking
-            key={today ? "today" : (chosen?.date ?? "week")}
-            days={chosen ? [chosen] : days}
-            label={chosen ? dayLabel(chosen) : period}
-          />
-          {chosen && (
-            <button
-              className={styles.link}
-              type="button"
-              onClick={() => setSelected("")}
-            >
-              Lihat menu seluruh minggu
-            </button>
-          )}
-          <PeakHours data={data} today={today} />
-        </>
-      ) : (
+      {data ? <>
+        {failed && <p role="status" className={styles.warning}>Koneksi tertunda. Data terakhir pukul {asOf}.</p>}
+        <Highlights key={today ? "today" : "week"} data={data} today={today}/>
+        <p className={styles.caption}>
+          Gelas terjual setelah refund{!failed && ` · Diperbarui ${asOf}`}
+        </p>
+      </> : (
         <p role="status" className={styles.empty}>
-          {failed
-            ? "Tren belum bisa dimuat. Ketuk perbarui untuk mencoba lagi."
-            : "Memuat penjualan…"}
+          {failed ? "Tren belum bisa dimuat. Ketuk perbarui untuk mencoba lagi." : "Memuat penjualan…"}
         </p>
       )}
     </section>
