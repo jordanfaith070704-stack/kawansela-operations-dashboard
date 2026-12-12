@@ -57,7 +57,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
           {error}
         </div>
       )}
-      <button
+      <button data-ui="primary"
         className="primary login-submit"
         type="submit"
         disabled={pending}

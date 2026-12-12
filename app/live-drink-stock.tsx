@@ -1,5 +1,6 @@
 "use client";
 
+import { CupArt } from "./kawan-art";
 import Image from "next/image";
 import { useEffect, useRef, type ReactNode } from "react";
 import { stockTotals } from "@/lib/coach-live";
@@ -23,22 +24,7 @@ function DrinkPhoto({ name }: { name: string }) {
       />
     );
   }
-  return (
-    <span className={styles.placeholder} aria-hidden="true">
-      <svg
-        viewBox="0 0 32 36"
-        width="25"
-        height="28"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      >
-        <path d="M5 9h22v4H5zM8 13l2.5 18h11L24 13M17 9l3-7" />
-        <path d="m9 19 14 1-1 5-12-1z" fill="currentColor" stroke="none" />
-      </svg>
-    </span>
-  );
+  return <CupArt name={name} className={styles.placeholder} />;
 }
 
 type StockProps = {

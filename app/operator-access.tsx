@@ -20,8 +20,8 @@ export function OperatorAccessBlocked() {
         <h1>Akses operator nonaktif</h1>
         <p>Hubungi Kawansela Master untuk mengaktifkan akses gerobak.</p>
         <div className={styles.actions}>
-          <button className={styles.primary} type="button" onClick={() => window.location.reload()}>Cek kembali</button>
-          <button className={styles.secondary} type="button" onClick={() => void leave()}>Keluar</button>
+          <button data-ui="primary" className={styles.primary} type="button" onClick={() => window.location.reload()}>Cek kembali</button>
+          <button data-ui="secondary" className={styles.secondary} type="button" onClick={() => void leave()}>Keluar</button>
         </div>
       </section>
     </main>

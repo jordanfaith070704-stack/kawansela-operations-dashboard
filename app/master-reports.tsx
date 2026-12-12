@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SalesView } from "./sales-view";
 import type { CoachTool } from "./coach-tools";
@@ -79,14 +80,14 @@ export function MasterReports({ onOpenCart }: { onOpenCart: (locationId: string)
             <h2>Perubahan terakhir</h2>
             <p>Aktivitas penting dari seluruh lokasi.</p>
           </div>
-          <button type="button" onClick={() => void load()} disabled={loading}>
+          <button data-ui="compact" type="button" onClick={() => void load()} disabled={loading}>
             {loading ? "Memuat…" : "Muat ulang"}
           </button>
         </div>
         {error ? (
           <div className={styles.error} role="alert">
             {error}{" "}
-            <button type="button" onClick={() => void load()}>
+            <button data-ui="compact" type="button" onClick={() => void load()}>
               Coba lagi
             </button>
           </div>
@@ -184,11 +185,11 @@ export function MasterBusinessReport({ tool, onOpenTool }: { tool?: CoachTool; o
         href={sheetUrl}
         target="_blank" rel="noopener noreferrer">
         <span><strong>Spreadsheet penjualan</strong><small>Analisis penjualan per lokasi dan menu di Google Sheets.</small></span>
-        <span aria-hidden="true">↗</span>
+        <ExternalLink aria-hidden="true" size={18} />
       </a>}
       <div className={styles.locationFilter}>
         {state === "loading" && <p role="status">Memuat lokasi…</p>}
-        {state === "error" && <p role="alert">Lokasi belum bisa dimuat. <button type="button" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></p>}
+        {state === "error" && <p role="alert">Lokasi belum bisa dimuat. <button data-ui="compact" type="button" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></p>}
         {state === "ready" && (locations.length ? <label>Lihat usaha per lokasi
           <select value={selected} onChange={event => setSelected(event.target.value)}>
             {locations.map(location => <option key={location.id} value={location.id}>{location.name} · {location.code}</option>)}

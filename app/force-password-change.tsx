@@ -1,5 +1,6 @@
 "use client";
 
+import { Wordmark } from "./wordmark";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -39,8 +40,7 @@ export function ForcePasswordChange() {
     <main className={styles.page}>
       <form className={`${styles.card} ${styles.form}`} onSubmit={submit}>
         <div className={styles.brand}>
-          <span className={styles.mark} aria-hidden="true" />
-          <span className={styles.wordmark}>kawan.sela</span>
+          <Wordmark />
         </div>
         <div className={styles.eyebrow}>KEAMANAN AKUN</div>
         <h1 className={styles.title}>Buat kata sandi baru</h1>

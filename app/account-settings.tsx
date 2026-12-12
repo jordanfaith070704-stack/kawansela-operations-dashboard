@@ -50,7 +50,7 @@ function BackButton({ onClick, children, disabled }: {
   disabled?: boolean;
 }) {
   return (
-    <button type="button" className={styles.back} onClick={onClick} disabled={disabled}>
+    <button data-ui="back" type="button" className={styles.back} onClick={onClick} disabled={disabled}>
       <span aria-hidden="true">←</span> {children}
     </button>
   );
@@ -338,7 +338,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
   const recoveryResult = recoveryLink ? (
     <div className={styles.recovery}>
       <input value={recoveryLink} readOnly aria-label="Tautan pemulihan" />
-      <button type="button" className={styles.secondary} onClick={() => void copyRecoveryLink()}>Salin tautan</button>
+      <button data-ui="secondary" type="button" className={styles.secondary} onClick={() => void copyRecoveryLink()}>Salin tautan</button>
     </div>
   ) : null;
 
@@ -350,7 +350,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
           <section className={styles.panel} aria-labelledby="master-operators-title">
             <header className={styles.panelHead}>
               <h2 ref={heading} tabIndex={-1} id="master-operators-title">Daftar operator</h2>
-              <button type="button" className={styles.primary} onClick={() => open({ kind: "add" })}>Tambah operator</button>
+              <button data-ui="primary" type="button" className={styles.primary} onClick={() => open({ kind: "add" })}>Tambah operator</button>
             </header>
             {status}
             {(locations && (locations.length > 1 || cartFilter)) ? (
@@ -368,7 +368,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
             {loadError.accounts ? (
               <div className={styles.error} role="alert">
                 <p>Daftar operator belum bisa dimuat.</p>
-                <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
+                <button data-ui="secondary" type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
               </div>
             ) : accounts === null ? <p role="status">Memuat operator…</p> : staff.length === 0 ? (
               <p>Belum ada akun operator.</p>
@@ -412,13 +412,13 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
             {loadError.locations ? (
               <div className={styles.error} role="alert">
                 <p>Daftar lokasi belum bisa dimuat.</p>
-                <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
+                <button data-ui="secondary" type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
               </div>
             ) : !activeLocations ? <p role="status">Memuat lokasi…</p> : activeLocations.length === 0 ? (
               <div className={styles.empty}>
                 <p>Tambah atau aktifkan gerobak sebelum membuat akun operator.</p>
                 {onManageLocations ? (
-                  <button type="button" className={styles.secondary} onClick={onManageLocations}>Buka Lokasi</button>
+                  <button data-ui="secondary" type="button" className={styles.secondary} onClick={onManageLocations}>Buka Lokasi</button>
                 ) : null}
               </div>
             ) : (
@@ -455,14 +455,14 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
               <label>Ulangi kata sandi baru
                 <input name="confirmPassword" type="password" minLength={12} required autoComplete="new-password" />
               </label>
-              <button type="submit" className={styles.primary} disabled={Boolean(pending)}>
+              <button data-ui="primary" type="submit" className={styles.primary} disabled={Boolean(pending)}>
                 {pending === "master" ? "Menyimpan…" : "Ubah kata sandi Master"}
               </button>
             </form>
             {masterAccount ? (
               <details className={styles.advanced}>
                 <summary>Pemulihan akun Master</summary>
-                <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                <button data-ui="secondary" type="button" className={styles.secondary} disabled={Boolean(pending)}
                   onClick={() => void generateRecoveryLink(masterAccount)}>
                   {pending === "recovery" ? "Membuat…" : "Buat tautan pemulihan"}
                 </button>
@@ -492,7 +492,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                   : "Operator akan kehilangan akses Kasir, Stok, dan Laporan. Riwayat penjualan tetap tersimpan."}</p>
                 {status}
                 <div className={styles.actions}>
-                  <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                  <button data-ui="secondary" type="button" className={styles.secondary} disabled={Boolean(pending)}
                     onClick={() => open({ kind: "operator", accountId: selected.id })}>Batal</button>
                   <button type="button" className={selected.accessSuspended ? styles.primary : styles.accessDanger} disabled={Boolean(pending)}
                     onClick={() => void changeOperatorAccess(selected)}>
@@ -507,7 +507,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                 {loadError.locations ? (
                   <div className={styles.error} role="alert">
                     <p>Daftar lokasi belum bisa dimuat.</p>
-                    <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
+                    <button data-ui="secondary" type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
                   </div>
                 ) : !activeLocations ? <p role="status">Memuat lokasi…</p> : activeLocations.length ? (
                   <form className={styles.form} onSubmit={(event) => void editOperator(event, selected)}>
@@ -524,7 +524,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                         ))}
                       </select>
                     </label>
-                    <button type="submit" className={styles.primary} disabled={Boolean(pending)}>
+                    <button data-ui="primary" type="submit" className={styles.primary} disabled={Boolean(pending)}>
                       {pending === "edit" ? "Menyimpan…" : "Simpan perubahan"}
                     </button>
                   </form>
@@ -540,7 +540,7 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                     <input name="temporaryPassword" type="password" minLength={12} required
                       autoComplete="new-password" placeholder="Minimal 12 karakter" />
                   </label>
-                  <button type="submit" className={styles.primary} disabled={Boolean(pending)}>
+                  <button data-ui="primary" type="submit" className={styles.primary} disabled={Boolean(pending)}>
                     {pending ? "Menyimpan…" : "Simpan kata sandi"}
                   </button>
                 </form>
@@ -558,12 +558,12 @@ export function AccountSettings({ onBack, backLabel = "Ringkasan", onManageLocat
                 {status}
                 <div className={styles.actions}>
                   {selected.role === "operator" ? (
-                    <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                    <button data-ui="secondary" type="button" className={styles.secondary} disabled={Boolean(pending)}
                       onClick={() => open({ kind: "edit", accountId: selected.id })}>Edit akun</button>
                   ) : null}
-                  <button type="button" className={styles.primary} disabled={Boolean(pending)}
+                  <button data-ui="primary" type="button" className={styles.primary} disabled={Boolean(pending)}
                     onClick={() => open({ kind: "reset", accountId: selected.id })}>Atur kata sandi sementara</button>
-                  <button type="button" className={styles.secondary} disabled={Boolean(pending)}
+                  <button data-ui="secondary" type="button" className={styles.secondary} disabled={Boolean(pending)}
                     onClick={() => void generateRecoveryLink(selected)}>
                     {pending === "recovery" ? "Membuat…" : "Buat tautan pemulihan"}
                   </button>

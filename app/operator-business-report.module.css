@@ -23,7 +23,7 @@
   min-height: 146px;
   padding: 18px 22px;
   border-radius: 20px;
-  background: #244d36;
+  background: #304d3b;
   color: #fffcf6;
   overflow: hidden;
 }
@@ -297,7 +297,7 @@
 .tool:focus-visible,
 .sheetLink:focus-visible,
 .screen summary:focus-visible {
-  outline: 3px solid #244d36;
+  outline: 3px solid #304d3b;
   outline-offset: 2px;
 }
 .tool:active {
@@ -329,7 +329,7 @@
   margin: 0;
   font-size: 21px;
   line-height: 1.25;
-  color: var(--green, #244d36);
+  color: var(--green, #304d3b);
   letter-spacing: -0.035em;
 }
 .panel h3 {
@@ -492,7 +492,7 @@
   width: 20px;
   height: 20px;
   flex: none;
-  accent-color: #244d36;
+  accent-color: #304d3b;
 }
 .choice {
   display: grid;

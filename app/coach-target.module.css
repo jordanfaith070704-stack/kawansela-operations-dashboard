@@ -312,3 +312,6 @@
   outline: 3px solid var(--paper);
   outline-offset: 2px;
 }
+
+.reference { color: var(--muted); font-size: 13px; display: flex; align-items: center; flex-wrap: wrap; column-gap: 5px; }
+.reference a { color: var(--green); display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }

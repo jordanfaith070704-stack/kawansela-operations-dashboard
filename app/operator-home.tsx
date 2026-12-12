@@ -210,7 +210,7 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
       <div className={styles.homeFreshness} aria-live="polite">
         <span>{refreshing ? "Memperbarui data…" : readAt ? `Diperiksa ${time(readAt)}` : anyError ? "Data belum berhasil dimuat." : "Memuat data lokasi…"}</span>
         {anyError ? (
-          <button type="button" className={styles.taskButton} onClick={() => void load()} disabled={refreshing}>Perbarui</button>
+          <button data-ui="compact" type="button" className={styles.taskButton} onClick={() => void load()} disabled={refreshing}>Perbarui</button>
         ) : null}
       </div>
       {showAlerts ? (
@@ -228,7 +228,7 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
           </summary>
           <div className={styles.homeAlertBody}>
             {anyError ? <div className={styles.homeAlertRow} role="alert"><div><strong>Sebagian data belum dapat diperbarui.</strong><p>{unknownStock ? "Status stok belum dapat dipastikan. Periksa kembali sebelum menyiapkan atau menjual minuman." : "Angka terakhir yang tersedia tetap ditampilkan. Coba perbarui lagi."}</p></div></div> : null}
-            {expiredCount > 0 ? <div className={styles.homeAlertRow}><div><strong>Batch kedaluwarsa</strong><p>{expiredProducts.map((drink) => `${drink.name} · ${drink.expired_batch_count} batch`).join(", ")}. Pisahkan dan keluarkan dari stok setelah dibuang.</p></div>{onNavigate ? <button type="button" className={styles.taskButton} onClick={() => onNavigate("Stok")}>Buka stok</button> : null}</div> : null}
+            {expiredCount > 0 ? <div className={styles.homeAlertRow}><div><strong>Batch kedaluwarsa</strong><p>{expiredProducts.map((drink) => `${drink.name} · ${drink.expired_batch_count} batch`).join(", ")}. Pisahkan dan keluarkan dari stok setelah dibuang.</p></div>{onNavigate ? <button data-ui="compact" type="button" className={styles.taskButton} onClick={() => onNavigate("Stok")}>Buka stok</button> : null}</div> : null}
             {futureCount > 0 ? <div className={styles.homeAlertRow}><div><strong>Waktu produksi perlu dicek</strong><p>{futureCount} batch tercatat dengan waktu produksi yang belum tiba.</p></div></div> : null}
             {stockAlerts.map((item) => <div className={styles.homeAlertRow} key={item.item_id}><div><strong>{item.inventory_items?.name ?? "Bahan"} {Number(item.quantity) <= 0 ? "habis" : "menipis"}</strong><p>Sisa {displayStockQuantity(item)}. Periksa stok fisik dan kebutuhan bahan.</p></div><span className={Number(item.quantity) <= 0 ? styles.homeEmptyTag : styles.homeLowTag}>{Number(item.quantity) <= 0 ? "Habis" : "Menipis"}</span></div>)}
           </div>

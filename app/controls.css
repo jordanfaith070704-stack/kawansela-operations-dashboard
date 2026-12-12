@@ -1,0 +1,76 @@
+/* Shared type, touch targets and feedback for Operator and Master. */
+.kawan-wordmark {
+  display: inline-block;
+  white-space: nowrap;
+  font: 850 36px/1 var(--display-font);
+  letter-spacing: -.045em;
+  color: var(--ink);
+}
+.kawan-wordmark > span { color: var(--brand); }
+h1, h2, h3, h4, h5, legend { font-family: var(--display-font); letter-spacing: -.025em; }
+html[lang] body :is(button, summary) {
+  font-family: var(--display-font);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  scroll-margin-block: 10px;
+}
+html[lang] body :is(input, select, textarea) {
+  font-family: var(--body-font);
+  font-variant-numeric: tabular-nums;
+  accent-color: var(--green);
+}
+html[lang] body :is(button, summary, a):focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+html[lang] body :is(button, summary) { min-block-size: 44px; }
+html[lang] body button:disabled { cursor: not-allowed; }
+html[lang] body button[aria-busy="true"] { cursor: progress; }
+html[lang] body summary { cursor: pointer; align-content: center; }
+html[lang] body button[data-ui] {
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 14px;
+  font: 700 15px/1.25 var(--display-font);
+  letter-spacing: -.01em;
+  border-radius: 12px;
+  border: 1px solid #c4bba9;
+  background: var(--paper);
+  color: var(--green);
+  box-shadow: none;
+  overflow-wrap: break-word;
+  text-transform: none;
+}
+html[lang] body button[data-ui] svg { flex: none; }
+html[lang] body button[data-ui="primary"],
+html[lang] body button[data-ui="confirm"] {
+  min-height: 50px;
+  color: var(--ink);
+  background: var(--brand);
+  border-color: var(--ink);
+  box-shadow: 0 2px var(--ink);
+  font-size: 16px;
+  font-weight: 750;
+}
+html[lang] body button[data-ui="confirm"] { color: var(--cream); background: var(--green); }
+html[lang] body button[data-ui="back"] {
+  color: var(--green); border-color: var(--line); min-height: 44px;
+  padding: 9px 12px; background: var(--paper);
+}
+html[lang] body button[data-ui="danger"] { color: #932b1c; border-color: #d9ab9d; background: #fff4ee; }
+html[lang] body button[data-ui="compact"] { min-height: 44px; padding: 8px 10px; font-size: 14px; }
+html[lang] body button[data-ui]:disabled {
+  background: #e5e2d9; border-color: #d4cec1; color: #68685c; opacity: 1; box-shadow: none;
+}
+@media (hover: hover) {
+  html[lang] body button[data-ui]:enabled:hover { filter: brightness(.95); border-color: var(--ink); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[lang] body button[data-ui] { transition: filter .15s ease, transform .12s ease, box-shadow .12s ease; }
+  html[lang] body button[data-ui]:enabled:active { transform: translateY(2px); box-shadow: none; }
+  button:enabled:active:not([data-ui]), summary:active { filter: brightness(.92); }
+}
+@media (max-width: 760px) {
+  html[lang] body :is(input:not([type=checkbox],[type=radio],[type=range]), select, textarea) { font-size: max(16px, var(--field-size, 1rem)); }
+  html[lang] body button[data-ui="back"] { font-size: 14px; padding-inline: 10px; }
+}

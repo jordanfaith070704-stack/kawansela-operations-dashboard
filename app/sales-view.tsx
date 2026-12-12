@@ -201,7 +201,7 @@ function ReceiptCard({ receipt, master, period, timeZone, onSaved }: {
       <p className={styles.paymentBadge}>{methods.join(" · ")}</p>
       {receipt.rows.map(row => <div className={styles.receiptLine} key={row.id}><span>{row.quantity} × {row.recipes?.name ?? "Produk"}</span><strong>{money.format(Number(row.total))}</strong></div>)}
       {opened && native && <ReceiptPayment locationId={first.location_id} saleId={first.id} timeZone={timeZone} onSaved={onSaved} />}
-      <button type="button" className={styles.moreHistory} onClick={() => {
+      <button data-ui="back" type="button" className={styles.moreHistory} onClick={() => {
         if (!detail.current) return;
         detail.current.open = false;
         detail.current.querySelector("summary")?.focus();
@@ -253,7 +253,7 @@ function HistoricalReceiptLookup({ reference, locationId, master, timeZone, onSa
 
   const older = found?.filter(group => !currentKeys.has(group.key));
   return <div className={styles.receiptLookup}>
-    <button type="button" disabled={busy} onClick={() => void findReceipts()}>
+    <button data-ui="compact" type="button" disabled={busy} onClick={() => void findReceipts()}>
       {busy ? "Mencari struk…" : `Cari #${reference.toUpperCase()} di semua tanggal`}
     </button>
     {error && <p role="status">Pencarian struk belum berhasil. Coba lagi.</p>}
@@ -380,7 +380,7 @@ function DatedCartReceipts({ locationId, businessDate }: { locationId: string; b
           setReceiptRefreshError(true);
         }
       }} />)}</div>
-    {(more || error) && <button className={styles.moreHistory} type="button" disabled={busy} onClick={() => void load()}>
+    {(more || error) && <button data-ui="compact" className={styles.moreHistory} type="button" disabled={busy} onClick={() => void load()}>
       {error ? "Coba lagi" : "Lihat struk sebelumnya"}
     </button>}
   </article></div>;
@@ -651,7 +651,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
             <ReceiptCard key={receipt.key} receipt={receipt} master={master} period={period} timeZone={displayTimeZone} onSaved={refreshAfterCorrection} />
           )) : <p className={styles.empty}>{historySearch.trim() ? "Tidak ada hasil dalam daftar periode ini." : error ? "Riwayat belum tersedia. Coba muat ulang." : "Belum ada penjualan untuk periode ini."}</p>}
         </div>
-        {!master && filteredReceipts.length > 5 ? <button type="button" className={styles.moreHistory} onClick={() => setShowAllHistory((open) => !open)}>{showAllHistory ? "Ringkas daftar" : "Lihat lebih banyak"}</button> : null}
+        {!master && filteredReceipts.length > 5 ? <button data-ui="compact" type="button" className={styles.moreHistory} onClick={() => setShowAllHistory((open) => !open)}>{showAllHistory ? "Ringkas daftar" : "Lihat lebih banyak"}</button> : null}
         {master ? <details className={styles.tableWrap}>
           <summary>Rincian per item dan harga pokok</summary>
           <table className={styles.table}>
@@ -663,7 +663,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
                 <th>CUP</th>
                 <th>PEMBAYARAN</th>
                 <th>OMZET</th>
-                <th>COGS</th>
+                <th>HPP</th>
               </tr>
             </thead>
             <tbody>
@@ -715,19 +715,19 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
   // original receipt amounts for payment reconciliation and the time chart.
   const salesMetrics = (<section className={styles.metrics}>
         <article className={styles.metric}>
-          <span>{master ? `OMZET TERCATAT · ${periodLabel.toUpperCase()}` : "Omzet bersih"}</span>
+          <span>{master ? `Omzet bruto · ${periodLabel}` : "Omzet bersih"}</span>
           <strong>{master ? metricValue(summary.revenue) : metricValue(currentProductRevenue, true, recapError)}</strong>
         </article>
         <article className={styles.metric}>
-          <span>{master ? `GELAS TERCATAT · ${periodLabel.toUpperCase()}` : "Gelas terjual"}</span>
+          <span>{master ? `Gelas tercatat · ${periodLabel}` : "Gelas terjual"}</span>
           <strong>{master ? metricValue(summary.cups, false) : metricValue(currentProductCups, false, recapError)}</strong>
         </article>
         {master ? <article className={styles.metric}>
-          <span>COGS TERJUAL</span>
+          <span>HPP terjual</span>
           <strong>{metricValue(summary.cogs)}</strong>
         </article> : null}
         {master ? <article className={styles.metric}>
-          <span>LABA KOTOR</span>
+          <span>Laba kotor</span>
           <strong>
             {metricValue(summary.revenue - summary.cogs)}
           </strong>
@@ -736,7 +736,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
   const reportRefresh = (
     <div className={styles.reportRefresh}>
       <small aria-live="polite">{loading ? "Memuat penjualan…" : refreshLabel}</small>
-      <button type="button" onClick={() => void load(true)} disabled={loading || refreshing}>
+      <button data-ui="compact" type="button" onClick={() => void load(true)} disabled={loading || refreshing}>
         {refreshing ? "Memuat…" : "Muat ulang"}
       </button>
     </div>
@@ -795,14 +795,14 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
             <div className={styles.chartHead}>
               <div>
                 <h2>{master ? "Produk terlaris" : "Porsi penjualan per menu"}</h2>
-                <div className={styles.sub}>Berdasarkan jumlah cup · {periodLabel}</div>
+                <div className={styles.sub}>Berdasarkan jumlah gelas · {periodLabel}</div>
               </div>
               {topProducts.length ? <span className={styles.chartCount}>{topProducts.length} PRODUK</span> : null}
             </div>
             {loading ? (
               <div className={styles.recapEmpty}>Memuat produk…</div>
             ) : recapError ? (
-              <div className={styles.recapEmpty}>Recap produk belum dapat dimuat.</div>
+              <div className={styles.recapEmpty}>Rekap produk belum dapat dimuat.</div>
             ) : topProducts.length ? (
               <div className={styles.productRecapBody}>
                 <div
@@ -921,7 +921,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
       {reportRefresh}
       {master && period === "day" ? (
         <button className={styles.recapHint} type="button" onClick={() => setPeriod("week")}>
-          <span>Recap produk & tren tersedia</span>
+          <span>Rekap per menu dan tren penjualan</span>
           <strong>Lihat laporan mingguan</strong>
         </button>
       ) : null}
@@ -956,7 +956,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
           <div className={styles.chartHead}>
             <div>
               <h2>Performa cart</h2>
-              <div className={styles.sub}>Perbandingan seluruh cart aktif · {periodLabel}</div>
+              <div className={styles.sub}>Perbandingan seluruh gerobak aktif · {periodLabel}</div>
             </div>
             {!loading && qualifiedCartDailyRevenue.length ? <span className={styles.chartCount}>MEDIAN/HARI {compactMoney.format(medianCartDailyRevenue)}</span> : null}
           </div>

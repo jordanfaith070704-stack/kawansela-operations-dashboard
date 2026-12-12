@@ -108,7 +108,7 @@ export function CoachMonthlyExpenses({
           ))}
         </ul>
       )}
-      <button
+      <button data-ui="secondary"
         type="button"
         className={styles.add}
         ref={addButton}

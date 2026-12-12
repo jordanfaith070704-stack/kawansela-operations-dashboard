@@ -1,9 +1,9 @@
 .wrap {
-  --sales-cream: var(--bg, #f3ebdd);
+  --sales-cream: var(--bg, #f8f1e5);
   --sales-paper: var(--paper, #fffcf6);
   --sales-ink: var(--ink, #151811);
-  --sales-olive: var(--green, #244d36);
-  --sales-orange: var(--brand, #ff6b22);
+  --sales-olive: var(--green, #304d3b);
+  --sales-orange: var(--brand, #ff6b25);
   --sales-line: var(--line, #d7ccbb);
   --sales-muted: var(--muted, #605a4f);
   display: grid;
@@ -33,8 +33,8 @@
 .metric, .panel { min-width: 0; background: var(--sales-paper); border: 1px solid var(--sales-line); border-radius: 16px; padding: 20px; }
 .metric span { display: block; color: var(--sales-muted); font-size: 13px; font-weight: 750; line-height: 1.5; }
 .metric strong { display: block; font-size: clamp(24px, 3vw, 32px); font-weight: 800; margin-top: 8px; letter-spacing: -.04em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.operatorWrap .metric:first-child { background: var(--sales-olive); color: #fff; border-color: var(--sales-olive); }
-.operatorWrap .metric:first-child span { color: #f3ebdd; }
+.metric:first-child { background: var(--sales-olive); color: #fff; border-color: var(--sales-olive); }
+.metric:first-child span { color: #f8f1e5; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .costSummary { display: grid; gap: 12px; margin-top: 20px; border-top: 1px solid var(--sales-line); padding-top: 16px; }
 .costSummary span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
@@ -131,7 +131,7 @@
   .periods { width: 100%; }
   .periods button { flex: 1; padding-left: 8px; padding-right: 8px; }
   .metric strong { font-size: clamp(22px,6.5vw,29px); }
-  .metric span { font-size: 12px; }
+  .metric span { font-size: 13px; }
   .recapHint, .transactionToggle { align-items: flex-start; flex-direction: column; }
   .chartHead { flex-wrap: wrap; }
   .chartCount { font-size: 12px; }

@@ -504,7 +504,7 @@ function Editor({
               </select>
             </label>
           ) : (
-            <button
+            <button data-ui="secondary"
               type="button"
               className={styles.secondary}
               disabled={plan.lines.length >= 50}
@@ -522,7 +522,7 @@ function Editor({
               onChange={(e) => update({ ...plan, name: e.target.value })}
             />
           </label>
-          <button type="button" className={styles.recalculate} onClick={recalculate}>Kalkulasi ulang</button>
+          <button data-ui="confirm" type="button" className={styles.recalculate} onClick={recalculate}>Kalkulasi ulang</button>
           {calculationMessage && <p className={styles.calculationResult} role="status">{calculationMessage}</p>}
         </>
       )}
@@ -539,7 +539,7 @@ function Editor({
           />
         </div>
       )}
-      <button
+      <button data-ui="primary"
         type="button"
         className={styles.save}
         disabled={
@@ -551,7 +551,7 @@ function Editor({
       </button>
       {message && <p role="status">{message}</p>}
       {conflict && (
-        <button type="button" className={styles.secondary} onClick={onReload}>
+        <button data-ui="secondary" type="button" className={styles.secondary} onClick={onReload}>
           Muat versi terbaru
         </button>
       )}
@@ -593,7 +593,7 @@ export function CoachCalculator({ locationId }: { locationId: string }) {
     return (
       <p role="alert">
         Kalkulator belum bisa dimuat.{" "}
-        <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+        <button data-ui="secondary" type="button" onClick={() => setAttempt((n) => n + 1)}>
           Coba lagi
         </button>
       </p>

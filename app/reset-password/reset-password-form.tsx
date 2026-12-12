@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import styles from "./reset-password.module.css";
+import styles from "../login/login.module.css";
 
 export function ResetPasswordForm() {
   const router = useRouter();
@@ -39,16 +39,16 @@ export function ResetPasswordForm() {
 
   return (
     <form className={styles.form} onSubmit={submit} aria-busy={pending}>
-      <label>
+      <label className={styles.field}>
         Kata sandi baru
         <input name="password" type="password" minLength={12} required autoComplete="new-password" />
       </label>
-      <label>
-        Ulangi password baru
+      <label className={styles.field}>
+        Ulangi kata sandi baru
         <input name="confirm" type="password" minLength={12} required autoComplete="new-password" />
       </label>
       {error ? <div className={styles.error} role="alert">{error}</div> : null}
-      <button type="submit" disabled={pending}>{pending ? "Menyimpan…" : "Simpan password"}</button>
+      <button className={styles.submit} type="submit" disabled={pending}>{pending ? "Menyimpan…" : "Simpan kata sandi"}</button>
     </form>
   );
 }

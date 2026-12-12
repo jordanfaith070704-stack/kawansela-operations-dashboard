@@ -91,7 +91,7 @@
   font-weight: 700;
 }
 .periodSwitch button[aria-pressed="true"] {
-  background: #244d36;
+  background: #304d3b;
   color: white;
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -1,22 +1,19 @@
-.page { min-height: 100svh; display: grid; place-items: center; padding: 24px; background: #f3ebdd; color: #151811; }
-.card { width: min(430px, 100%); padding: 32px; background: #fffcf6; border: 1px solid #d7ccbb; border-radius: 20px; box-shadow: 0 8px 32px #15181106; }
-.brand { display: flex; align-items: center; margin-bottom: 30px; color: #151811; }
-.mark { display: none; }
-.wordmark { font: 900 32px/1 "Arial Rounded MT Bold", "Trebuchet MS", Arial, sans-serif; letter-spacing: -1.5px; }
-.brandDot { color: #ff6b22; }
+.page { min-height: 100svh; display: grid; place-items: center; padding: 24px; background: var(--cream); color: #151811; }
+.card { width: min(430px, 100%); padding: 32px; background: var(--paper); border: 1px solid #d7ccbb; border-radius: 20px; box-shadow: 0 12px 45px #304d3b0c; }
+.brand { display: flex; align-items: center; margin-bottom: 24px; padding-bottom: 22px; border-bottom: 1px solid var(--line); color: #151811; }
 .eyebrow { color: #605a4f; font-size: 13px; line-height: 1.4; font-weight: 750; letter-spacing: .04em; }
-.title { margin: 8px 0; font: 800 30px/1.15 Arial, Helvetica, sans-serif; letter-spacing: -.8px; }
-.subtitle { margin: 0; color: #605a4f; font-size: 16px; line-height: 1.6; }
-.secondary { margin-top: 18px; width: 100%; min-height: 48px; border: 0; background: transparent; color: #244d36; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.title { margin: 8px 0; font: 800 30px/1.15 var(--display-font); letter-spacing: -.8px; }
+.subtitle { margin: 0; color: #605a4f; font-size: 17px; line-height: 1.6; }
+.secondary { margin-top: 18px; width: 100%; min-height: 48px; border: 0; background: transparent; color: #304d3b; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .secondary:hover { color: #151811; }
-.secondary:focus-visible { outline: 3px solid #244d36; outline-offset: 3px; }
+.secondary:focus-visible { outline: 3px solid #304d3b; outline-offset: 3px; }
 .message { margin-top: 16px; }
 .footer { margin-top: 26px; color: #605a4f; font-size: 14px; line-height: 1.6; text-align: center; }
 .form { display: grid; gap: 16px; margin-top: 26px; }
 .field { display: grid; gap: 7px; font-size: 14px; font-weight: 750; }
 .field input { width: 100%; min-height: 52px; border: 1px solid #a99b85; border-radius: 11px; padding: 12px; background: #fff; color: #151811; font-size: 16px; }
-.field input:focus-visible { outline: 3px solid #244d36; outline-offset: 2px; }
-.submit { min-height: 50px; border: 1px solid #151811; border-radius: 11px; background: #ff6b22; color: #151811; padding: 12px 15px; font-size: 16px; font-weight: 800; box-shadow: 0 3px 0 #151811; }
+.field input:focus-visible { outline: 3px solid #304d3b; outline-offset: 2px; }
+.submit { min-height: 50px; border: 1px solid #151811; border-radius: 11px; background: #ff6b25; color: #151811; padding: 12px 15px; font-size: 16px; font-weight: 800; box-shadow: 0 3px 0 #151811; }
 .submit:hover:not(:disabled) { background: #ff8243; }
 .submit:disabled { cursor: not-allowed; opacity: .55; }
 .error { border: 1px solid #d6aaa2; border-left: 4px solid #9e3020; background: #fff0eb; color: #7c2b1b; border-radius: 11px; padding: 12px; font-size: 14px; line-height: 1.6; }

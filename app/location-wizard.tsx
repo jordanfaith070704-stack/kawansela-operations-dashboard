@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PaymentProfiles } from "./payment-profiles";
 import { LocationDetail, type MasterCartSection } from "./location-detail";
@@ -29,6 +29,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
   const [locations, setLocations] = useState<Location[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -52,13 +53,11 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
     setSelectedLocation((current) => current ?? locations.find((location) => location.id === initialLocationId) ?? null);
   }, [initialLocationId, locations]);
   useEffect(() => {
-    if (!open) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !pending) setOpen(false);
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [open, pending]);
+    const node = dialog.current;
+    if (!open || !node) return;
+    node.showModal();
+    return () => node.close();
+  }, [open]);
 
   async function createLocation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,7 +107,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
   }
 
   return (
-    <section className="card" style={{ marginTop: 14 }}>
+    <section className={selectedLocation ? "locationView" : "card"}>
       {selectedLocation ? (
         <LocationDetail
           location={selectedLocation}
@@ -127,11 +126,11 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
         />
       ) : (
         <>
-          {onBack ? <button type="button" className="wizardBack" onClick={onBack}>← Kembali ke {backLabel}</button> : null}
+          {onBack ? <button data-ui="back" type="button" className="wizardBack" onClick={onBack}>← Kembali ke {backLabel}</button> : null}
           <h3>Lokasi dan gerobak</h3>
           <p>Pilih lokasi untuk melihat penjualan, stok, dan rekonsiliasi.</p>
-          {error && !open ? <p className="error" role="alert">{error} <button type="button" onClick={() => void load()}>Coba lagi</button></p> : null}
-          <button className="primary" type="button" onClick={() => { setError(""); setOpen(true); }}>
+          {error && !open ? <p className="error" role="alert">{error} <button data-ui="compact" type="button" onClick={() => void load()}>Coba lagi</button></p> : null}
+          <button data-ui="primary" className="primary" type="button" onClick={() => { setError(""); setOpen(true); }}>
             Tambah lokasi
           </button>
           <ul className="list">
@@ -145,7 +144,7 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
                   <span className="locationChevron" aria-hidden="true">→</span>
                 </button>
                 {!location.is_active ? (
-                  <button className="locationSetupButton" type="button" disabled={pending} onClick={() => void activateLocation(location)}>
+                  <button data-ui="compact" className="locationSetupButton" type="button" disabled={pending} onClick={() => void activateLocation(location)}>
                     Aktifkan kasir
                   </button>
                 ) : null}
@@ -153,29 +152,39 @@ export function LocationWizard({ initialLocationId = null, initialSection, close
             )) : !error && <li>{loaded ? "Belum ada lokasi." : "Memuat lokasi…"}</li>}
           </ul>
           {open ? (
-            <div className="wizardBackdrop" onMouseDown={() => { if (!pending) setOpen(false); }}>
-              <div className="wizardDialog" role="dialog" aria-modal="true" aria-labelledby="location-title" onMouseDown={(event) => event.stopPropagation()}>
-                <div className="wizardHead">
-                  <h3 id="location-title">Tambah lokasi</h3>
-                  <button className="wizardBack" type="button" disabled={pending} onClick={() => setOpen(false)}>← Kembali</button>
-                </div>
-                {error ? <p className="error" role="alert">{error}</p> : null}
-                <form className="form" onSubmit={createLocation}>
-                  <label>Nama lokasi<input name="name" required placeholder="Kawansela Jakarta" /></label>
-                  <label>Kode gerobak<input name="code" required placeholder="JKT-001" pattern="[A-Za-z0-9-]+" /></label>
-                  <label>Kota<input name="city" required placeholder="Jakarta" /></label>
-                  <label>Zona waktu
-                    <select name="timezone" defaultValue="Asia/Jakarta">
-                      <option value="Asia/Jakarta">WIB</option>
-                      <option value="Asia/Makassar">WITA</option>
-                      <option value="Asia/Jayapura">WIT</option>
-                    </select>
-                  </label>
-                  <label>Tanggal mulai<input name="opening_date" type="date" /></label>
-                  <button className="primary" disabled={pending}>{pending ? "Menyimpan…" : "Simpan lokasi"}</button>
-                </form>
+            <dialog ref={dialog} className="wizardDialog" aria-labelledby="location-title"
+              onCancel={(event) => {
+                event.preventDefault();
+                if (!pending) setOpen(false);
+              }}
+              onClick={(event) => {
+                if (event.target !== event.currentTarget || pending) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                if (event.clientX < rect.left || event.clientX > rect.right ||
+                    event.clientY < rect.top || event.clientY > rect.bottom) setOpen(false);
+              }}>
+              <div className="wizardHead">
+                <button data-ui="back" type="button" disabled={pending} onClick={() => setOpen(false)}>← Kembali</button>
+                <h3 id="location-title">Tambah lokasi</h3>
               </div>
-            </div>
+              {error ? <p className="error" role="alert">{error}</p> : null}
+              <form className="form" onSubmit={createLocation}>
+                <label>Nama lokasi<input name="name" required placeholder="Kawansela Jakarta" /></label>
+                <label>Kode gerobak<input name="code" required placeholder="JKT-001" pattern="[A-Za-z0-9-]+" /></label>
+                <label>Kota<input name="city" required placeholder="Jakarta" /></label>
+                <label>Zona waktu
+                  <select name="timezone" defaultValue="Asia/Jakarta">
+                    <option value="Asia/Jakarta">WIB</option>
+                    <option value="Asia/Makassar">WITA</option>
+                    <option value="Asia/Jayapura">WIT</option>
+                  </select>
+                </label>
+                <label>Tanggal mulai (opsional)<input name="opening_date" type="date" /></label>
+                <footer>
+                    <button data-ui="primary" className="primary" disabled={pending}>{pending ? "Menyimpan…" : "Simpan lokasi"}</button>
+                  </footer>
+              </form>
+            </dialog>
           ) : null}
           <PaymentProfiles locations={locations} />
         </>

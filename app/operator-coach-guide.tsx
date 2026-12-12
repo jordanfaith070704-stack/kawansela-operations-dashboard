@@ -166,7 +166,7 @@ export function OperatorCoachGuide({ initialTool, onClose }: { initialTool?: str
       <div ref={content}>
         {tool ? (
           <>
-            <button className={styles.topicBack} type="button" onClick={() => {
+            <button data-ui="back" className={styles.topicBack} type="button" onClick={() => {
               returning.current = tool;
               setTool(null);
             }}><span aria-hidden="true">←</span> Kembali ke Coach</button>

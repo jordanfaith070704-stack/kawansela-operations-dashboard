@@ -124,9 +124,9 @@ export function LocationStaff({ locations, initialLocationId, onCreated, onPendi
           placeholder="Minimal 12 karakter" required />
       </label>
       <div className={styles.passwordTools}>
-        <button type="button" onClick={suggestPassword} disabled={pending}>Saran kata sandi</button>
-        {password ? <button type="button" onClick={() => setRevealed(!revealed)}>{revealed ? "Sembunyikan" : "Lihat"}</button> : null}
-        {password && revealed ? <button type="button" onClick={() => void copyPassword()}>Salin</button> : null}
+        <button data-ui="compact" type="button" onClick={suggestPassword} disabled={pending}>Saran kata sandi</button>
+        {password ? <button data-ui="compact" type="button" onClick={() => setRevealed(!revealed)}>{revealed ? "Sembunyikan" : "Lihat"}</button> : null}
+        {password && revealed ? <button data-ui="compact" type="button" onClick={() => void copyPassword()}>Salin</button> : null}
       </div>
       {copied ? <p role="status">Kata sandi disalin.</p> : null}
       <p>Bagikan kata sandi secara pribadi. Operator akan diminta menggantinya saat masuk.</p>
@@ -140,7 +140,7 @@ export function LocationStaff({ locations, initialLocationId, onCreated, onPendi
         </label>
       </details>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
-      <button className={styles.primary} type="submit" disabled={pending}>
+      <button data-ui="primary" className={styles.primary} type="submit" disabled={pending}>
         {pending ? "Membuat…" : "Buat akun operator"}
       </button>
     </form>

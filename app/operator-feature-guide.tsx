@@ -281,7 +281,7 @@ function StockGuide({ selection, onClose }: DialogProps) {
       closeLabel={topic ? "Tutup" : "Kembali"} onClose={onClose}>
       {topic && film ? (
         <>
-          <button className={styles.topicBack} type="button" onClick={() => {
+          <button data-ui="back" className={styles.topicBack} type="button" onClick={() => {
             returning.current = topic;
             setTopic(null);
           }}><span aria-hidden="true">←</span> Kembali ke Stok dapur</button>

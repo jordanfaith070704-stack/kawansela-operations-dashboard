@@ -32,7 +32,7 @@ export function GuideDialog({ title, onClose, closeLabel = "Kembali", children }
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <div className={styles.head}>
       <h2 ref={heading} tabIndex={-1} id={titleId}>{title}</h2>
-      <button className={styles.back} type="button" onClick={onClose}>{closeLabel}</button>
+      <button data-ui="compact" className={styles.back} type="button" onClick={onClose}>{closeLabel}</button>
     </div>
     {children}
   </dialog>;
@@ -58,7 +58,7 @@ export function GuideVideo({ name, file, transcript }: {
       onPlaying={() => setError(false)} />
     {error && <>
       <p role="status">Video belum bisa diputar. Langkahnya tersedia di Teks video.</p>
-      <button className={styles.back} type="button" onClick={() => {
+      <button data-ui="secondary" className={styles.back} type="button" onClick={() => {
         const video = player.current;
         if (!video) return;
         video.focus({ preventScroll: true });

@@ -112,7 +112,7 @@ function ExportRows({ locationId, end }: { locationId: string; end: string }) {
   }
 
   if (loadError) return <div role="alert"><p>Data penjualan belum bisa dimuat.</p>
-    <button type="button" className={styles.retry} onClick={() => setVersion(value => value + 1)}>Muat ulang</button></div>;
+    <button data-ui="compact" type="button" className={styles.retry} onClick={() => setVersion(value => value + 1)}>Muat ulang</button></div>;
   if (!firstPage) return <p role="status">Memuat transaksi…</p>;
   if (!firstPage.length) return <p>Belum ada transaksi pada periode ini.</p>;
   const preview = firstPage.slice(0, 3);
@@ -122,7 +122,7 @@ function ExportRows({ locationId, end }: { locationId: string; end: string }) {
       <span><strong>{row.menu}</strong><small>{row.day} · {row.time} · {paymentLabel(row.payment)}</small></span>
       <span>{row.cups} gelas <small>{price.format(row.revenue)}</small></span>
     </li>)}</ul>
-    <button type="button" className={styles.retry} disabled={exporting} onClick={() => void exportCsv()}>
+    <button data-ui="secondary" type="button" className={styles.retry} disabled={exporting} onClick={() => void exportCsv()}>
       {exporting ? "Menyiapkan CSV…" : "Unduh CSV penjualan"}
     </button>
     {exportError && <p role="alert">CSV belum bisa dibuat. Coba unduh lagi.</p>}

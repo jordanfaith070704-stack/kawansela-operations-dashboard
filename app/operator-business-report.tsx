@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { CoachTool } from "./coach-tools";
 import { CoachToolGrid } from "./coach-tool-grid";
@@ -153,7 +154,7 @@ function CoachHome({
       )}
       <CoachToolGrid onOpenTool={onOpenTool} />
       {!today && error && (
-        <button type="button" className={styles.secondary} onClick={onRetry}>
+        <button data-ui="secondary" type="button" className={styles.secondary} onClick={onRetry}>
           Muat ulang ringkasan
         </button>
       )}
@@ -189,7 +190,7 @@ function StockAdvice({
           (error ? (
             <div role="alert">
               <p>Saran stok belum bisa dimuat.</p>
-              <button type="button" className={styles.secondary} onClick={onRetry}>
+              <button data-ui="secondary" type="button" className={styles.secondary} onClick={onRetry}>
                 Coba lagi
               </button>
             </div>
@@ -232,12 +233,12 @@ function StockAdvice({
           );
         })}
         {onReceive && (
-          <button className={styles.primary} type="button" onClick={onReceive}>
+          <button data-ui="primary" className={styles.primary} type="button" onClick={onReceive}>
             Terima barang <span aria-hidden="true">→</span>
           </button>
         )}
         {onOpenStock && (
-          <button
+          <button data-ui="secondary"
             className={styles.secondary}
             type="button"
             onClick={() => onOpenStock("supplies")}
@@ -248,7 +249,7 @@ function StockAdvice({
       </section>
       <LiveDrinkStock locationId={locationId}>
         {onOpenStock && (
-          <button
+          <button data-ui="secondary"
             type="button"
             className={styles.secondary}
             onClick={() => onOpenStock("drinks")}
@@ -370,7 +371,7 @@ function ProfitAdvice({
           </label>
         )}
         {action && (
-          <button type="button" className={styles.primary} onClick={action.run}>
+          <button data-ui="primary" type="button" className={styles.primary} onClick={action.run}>
             {action.label} →
           </button>
         )}
@@ -466,7 +467,7 @@ function MenuReport({
         </div>
       </dl>
       {onReceive && (
-        <button className={styles.secondary} type="button" onClick={onReceive}>
+        <button data-ui="secondary" className={styles.secondary} type="button" onClick={onReceive}>
           Terima barang dan isi harga beli
         </button>
       )}
@@ -576,7 +577,7 @@ export function OperatorBusinessReport({
               {tool === "menus"
                 ? "Perbandingan mingguan belum bisa dimuat."
                 : "Arus kas belum bisa dimuat."}{" "}
-              <button
+              <button data-ui="secondary"
                 type="button"
                 className={styles.secondary}
                 onClick={retry}
@@ -624,7 +625,7 @@ export function OperatorBusinessReport({
               target="_blank"
               rel="noopener noreferrer"
             >
-              Buka salinan tersimpan di Google Sheets <span aria-hidden="true">↗</span>
+              Buka salinan tersimpan di Google Sheets <ExternalLink aria-hidden="true" size={18} />
             </a>
           )}
         </div>

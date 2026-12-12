@@ -93,7 +93,7 @@
 }
 .lineFields input:focus,
 .priceSlider input[type="text"]:focus {
-  outline: 2px solid var(--green, #244d36);
+  outline: 2px solid var(--green, #304d3b);
   outline-offset: 2px;
 }
 .lineHeader small {
@@ -198,7 +198,7 @@
 }
 .mode button[aria-pressed="true"] {
   color: #fffaf2;
-  background: #244d36;
+  background: #304d3b;
 }
 .daysField {
   display: grid;
@@ -308,9 +308,9 @@
   width: 100%;
   min-height: 48px;
   padding: 10px 14px;
-  border: 1px solid var(--green, #244d36);
+  border: 1px solid var(--green, #304d3b);
   border-radius: 10px;
-  background: var(--green, #244d36);
+  background: var(--green, #304d3b);
   color: #fff;
   font-weight: 700;
 }

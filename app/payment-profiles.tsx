@@ -77,7 +77,7 @@ export function PaymentProfiles({ locations }: { locations: Location[] }) {
           Referensi QRIS
           <input name="reference" placeholder="Nama pemilik / referensi file" />
         </label>
-        <button
+        <button data-ui="primary"
           className={styles.primary}
           disabled={pending || !locations.length}
         >

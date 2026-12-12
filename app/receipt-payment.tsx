@@ -162,7 +162,7 @@ export function ReceiptPayment({ locationId, saleId, timeZone, onSaved }: {
     {notice && <p role="status" className={styles.correctionNotice}>{notice}</p>}
     {loadError ? <div className={styles.correctionUnavailable} role="status">
       <span>Data koreksi belum dapat dimuat.</span>
-      <button type="button" onClick={() => void read()}>Muat ulang</button>
+      <button data-ui="compact" type="button" onClick={() => void read()}>Muat ulang</button>
     </div> : !details ? <p role="status">Memuat detail pembayaran…</p> : null}
     {details && !loadError && <>
       {editing ? <form onSubmit={save} aria-busy={saving} className={styles.correctionForm}>
@@ -171,10 +171,10 @@ export function ReceiptPayment({ locationId, saleId, timeZone, onSaved }: {
         {details.is_closed && <p>Rekap tunai dan QRIS saat tutup hari akan dihitung ulang.</p>}
         <label>Alasan koreksi<textarea ref={reasonInput} value={reason} onChange={event => setReason(event.target.value)} required maxLength={500} rows={2} disabled={saving || !!unconfirmed} placeholder="Contoh: pembayaran diterima lewat QRIS" /></label>
         <div className={styles.correctionActions}>
-          <button type="button" disabled={saving || !!unconfirmed} onClick={() => { setNotice(""); leaveEditor(); }}>← Kembali ke struk</button>
-          <button type="submit" disabled={saving || !reason.trim()}>{saving ? "Menyimpan…" : unconfirmed ? "Coba simpan lagi" : `Simpan sebagai ${nextMethod}`}</button>
+          <button data-ui="back" type="button" disabled={saving || !!unconfirmed} onClick={() => { setNotice(""); leaveEditor(); }}>← Kembali ke struk</button>
+          <button data-ui="primary" type="submit" disabled={saving || !reason.trim()}>{saving ? "Menyimpan…" : unconfirmed ? "Coba simpan lagi" : `Simpan sebagai ${nextMethod}`}</button>
         </div>
-      </form> : details.can_correct ? <button ref={trigger} type="button" onClick={() => { setNotice(""); setEditing(true); }}>
+      </form> : details.can_correct ? <button data-ui="compact" ref={trigger} type="button" onClick={() => { setNotice(""); setEditing(true); }}>
         Koreksi metode bayar
       </button> : details.is_closed ? <p>Koreksi setelah tutup hari dapat dilakukan oleh Master.</p> : null}
       {!editing && details.history.length > 0 && <div className={styles.correctionHistory}>

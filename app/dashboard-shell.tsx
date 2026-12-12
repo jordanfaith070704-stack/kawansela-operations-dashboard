@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BookOpen, ChartNoAxesCombined, ClipboardCheck, LayoutGrid, LogOut, Package, Store, Users } from "lucide-react";
+import { Wordmark } from "./wordmark";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { MasterCartSection } from "./location-detail";
@@ -69,6 +71,14 @@ const masterSections = {
   "Pengaturan Akun": "PENGATURAN AKUN",
 };
 const masterNav = Object.keys(masterSections) as Array<keyof typeof masterSections>;
+const masterIcons = {
+  Ringkasan: LayoutGrid, Lokasi: Store, Katalog: Package,
+  "Laporan & Audit": ChartNoAxesCombined, Coach: BookOpen, "Pengaturan Akun": Users,
+};
+function MasterIcon({ item }: { item: keyof typeof masterIcons }) {
+  const Icon = masterIcons[item];
+  return <Icon aria-hidden="true" size={21} strokeWidth={2} />;
+}
 const masterMobileLabels = {
   Ringkasan: "Ringkasan", Lokasi: "Gerobak", Katalog: "Katalog",
   "Laporan & Audit": "Laporan", Coach: "Coach", "Pengaturan Akun": "Akun",
@@ -154,42 +164,36 @@ export function DashboardShell({
     <div className={`${styles.app} ${isMaster ? styles.masterShell : styles.operatorShell}`}>
       <header className={styles.header}>
         <div className={styles.brand}>
-          <span aria-label="Kawansela">kawansela<span className={styles.brandDot}>.</span></span>
+          <Wordmark />
         </div>
         {isMaster && <nav className={styles.nav} aria-label="Navigasi utama">
           {masterNav.map((item) => (
             <button
               key={item}
               type="button"
-              aria-pressed={item === active}
+              aria-current={item === active ? "page" : undefined}
               className={`${styles.navButton} ${item === active ? styles.navButtonActive : ""}`}
               onClick={() => navigate(item)}
             >
-              {item}
+              <MasterIcon item={item} />{item}
             </button>
           ))}
         </nav>}
         {!isMaster && locationId && active === "Kasir" && (
-          <button type="button" className={styles.accountButton} onClick={() => openChild("Tutup Hari")}>Tutup hari</button>
+          <button type="button" className={styles.accountButton} onClick={() => openChild("Tutup Hari")}><ClipboardCheck size={18} aria-hidden="true" />Tutup hari</button>
         )}
         {isMaster || !locationId ? (
           <div className={styles.account}>
             {isMaster ? <span className={styles.accountName}>{locationName}</span> : null}
-            <button className={styles.accountButton} type="button" onClick={signOut}>Keluar</button>
+            <button className={styles.accountButton} type="button" onClick={signOut}><LogOut size={17} aria-hidden="true" />Keluar</button>
           </div>
         ) : null}
       </header>
-      {isMaster ? (
-        <div className={styles.context} aria-label="Konteks halaman">
-          <span className="active">{masterSections[active as keyof typeof masterSections]}</span>
-          <span>{locationMeta}</span>
-        </div>
-      ) : null}
       <main className={styles.main}>
         <div className={styles.pageBar} data-root-page={!parent || undefined} data-coach-tool={active === "Coach" ? route.coachTool : undefined}>
           <div>
             {(!isMaster || active === "Coach") && backLabel ? (
-              <button className={styles.operatorBack} type="button" onClick={goBack}>
+              <button data-ui="back" className={styles.operatorBack} type="button" onClick={goBack}>
                 <span aria-hidden="true">←</span>
                 Kembali ke {backLabel}
               </button>
@@ -197,6 +201,7 @@ export function DashboardShell({
             {isMaster && <div className={styles.kicker}>KAWANSELA MASTER</div>}
             <h1 ref={headingRef} tabIndex={-1} className={styles.title}>{pageTitle}</h1>
           </div>
+          {isMaster && locationMeta && <span className={styles.masterMeta}>{locationMeta}</span>}
           {help && <PageHelp key={active + (help.lesson ?? "")} selection={help} />}
         </div>
         {!isMaster && locationId ? (
@@ -280,6 +285,7 @@ export function DashboardShell({
         <nav className={styles.mobileNav} aria-label="Navigasi Master">
           {masterNav.map((item) => (
             <button key={item} type="button" aria-current={item === active ? "page" : undefined} onClick={() => navigate(item)}>
+              <MasterIcon item={item} />
               {masterMobileLabels[item]}
             </button>
           ))}

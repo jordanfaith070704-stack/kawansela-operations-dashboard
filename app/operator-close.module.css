@@ -51,7 +51,7 @@
   width: 100%; min-width: 0; padding: 10px; font-size: 16px; min-height: 48px;
 }
 .body input, .body textarea { scroll-margin-block: 130px; }
-.count input { padding: 4px; font-size: 24px; text-align: center; min-height: 52px; font-weight: 750; border: 2px solid #477456; }
+.count input { --field-size: 24px; padding: 4px; font-size: var(--field-size); text-align: center; min-height: 52px; font-weight: 750; border: 2px solid #477456; }
 .count input::placeholder { font-size: 18px; font-weight: 500; }
 .body input[aria-invalid="true"] { border-color: var(--red); }
 .diff { font-size: 16px; font-weight: 700; }

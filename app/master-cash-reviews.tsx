@@ -50,7 +50,7 @@ function DrinkReview({ locationId, date }: { locationId: string; date: string })
     return () => { active = false; controller.abort(); window.clearTimeout(timer); };
   }, [locationId, date, retry]);
 
-  if (failed) return <p role="alert">Stok minuman belum bisa dimuat. <button className={styles.historyLink} type="button" onClick={() => setRetry(r => r + 1)}>Coba lagi</button></p>;
+  if (failed) return <p role="alert">Stok minuman belum bisa dimuat. <button data-ui="compact" className={styles.historyLink} type="button" onClick={() => setRetry(r => r + 1)}>Coba lagi</button></p>;
   if (!snapshot) return <p role="status">Memuat sisa minuman…</p>;
   if (!snapshot.recorded) return <p>Penutupan lama ini belum mencatat sisa minuman.</p>;
   if (!snapshot.drinks.length) return <p>Tidak ada menu minuman saat diperiksa.</p>;
@@ -117,7 +117,7 @@ export function MasterCashReviews({ locationId, selectedDate, showAll, onReceipt
       <button type="button" aria-pressed={cashOnly} onClick={() => setCashOnly(true)}>Selisih kas</button>
     </div>}
     {error && <div role="alert" className={styles.error}>Rekonsiliasi belum bisa dimuat.
-      <button type="button" onClick={older}>Coba lagi</button>
+      <button data-ui="compact" type="button" onClick={older}>Coba lagi</button>
     </div>}
     {!error && loading && <p role="status">Memuat penutupan…</p>}
     {!error && !loading && !rows.length && <p>{selectedDate ? "Tidak ada penutupan pada tanggal ini." : cashOnly ? "Belum ada selisih kas atau permintaan peninjauan." : "Belum ada penutupan."}</p>}
@@ -140,8 +140,8 @@ export function MasterCashReviews({ locationId, selectedDate, showAll, onReceipt
       <button type="button" className={styles.historyLink} onClick={() => onReceipts(row.business_date)}>Lihat struk tanggal ini →</button>
     </article>)}
     <div className={styles.cartActions}>
-      {selectedDate && <button type="button" onClick={showAll}>Semua penutupan</button>}
-      {more && !error && <button type="button" disabled={loading} onClick={older}>Penutupan sebelumnya</button>}
+      {selectedDate && <button data-ui="compact" type="button" onClick={showAll}>Semua penutupan</button>}
+      {more && !error && <button data-ui="compact" type="button" disabled={loading} onClick={older}>Penutupan sebelumnya</button>}
     </div>
   </section>;
 }

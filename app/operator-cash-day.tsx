@@ -191,7 +191,7 @@ export function OperatorCashDay({ locationId, onCommitted, compact = false }: { 
     <section className={`${styles.card} ${compact ? styles.compact : ""}`} aria-labelledby={`${uid}-title`} aria-busy={pending}>
       <header className={styles.heading}>
         <div><h2 id={`${uid}-title`}>{compact ? "Kas gerobak" : day?.day_id ? "Kas hari ini" : "Mulai hari"}</h2>{day && <p className={styles.date}>{dateLabel(day)} · {day.timezone}</p>}</div>
-        <button type="button" className={styles.refresh} disabled={loading || pending} onClick={() => void refresh()} aria-label="Muat ulang catatan kas">{loading ? "Memuat…" : "Muat ulang"}</button>
+        <button data-ui="compact" type="button" className={styles.refresh} disabled={loading || pending} onClick={() => void refresh()} aria-label="Muat ulang catatan kas">{loading ? "Memuat…" : "Muat ulang"}</button>
       </header>
       {status && <p className={styles.success} role="status">{status}</p>}
       {readError && <p className={styles.error} role="alert">{readError}</p>}
@@ -199,7 +199,7 @@ export function OperatorCashDay({ locationId, onCommitted, compact = false }: { 
       {day?.is_closed && <p className={styles.closed}>Hari sudah ditutup. Modal awal dan catatan kas tidak dapat diubah.</p>}
       {compact && day && <div className={styles.compactSummary}>{day.day_id ? <><p>Modal awal <strong>{money.format(day.opening_cash ?? 0)}</strong></p>{!day.is_closed && <button type="button" className={styles.compactToggle} aria-expanded={expanded} aria-controls={`${uid}-details`} disabled={pending} onClick={() => setExpanded((value) => !value)}>{expanded ? "Tutup rincian kas" : "Kas & pengeluaran"}</button>}</> : <><p>Catat modal tunai sebelum mulai berjualan.</p>{!expanded && <button ref={openingTrigger} type="button" className={styles.primary} disabled={disabled} aria-expanded={expanded} aria-controls={`${uid}-details`} onClick={() => setExpanded(true)}>Mulai hari</button>}</>}</div>}
       {!compact && day && !day.day_id && !day.is_closed && !expanded ? (
-        <button ref={openingTrigger} type="button" className={styles.primary} disabled={disabled} onClick={() => setExpanded(true)}>Mulai hari</button>
+        <button data-ui="primary" ref={openingTrigger} type="button" className={styles.primary} disabled={disabled} onClick={() => setExpanded(true)}>Mulai hari</button>
       ) : null}
       <div id={`${uid}-details`} hidden={compact && !expanded}>
       {day?.day_id && <>
@@ -216,15 +216,15 @@ export function OperatorCashDay({ locationId, onCommitted, compact = false }: { 
         {day?.day_id && <><label htmlFor={`${uid}-reason`}>Keperluan</label><input id={`${uid}-reason`} type="text" required maxLength={200} value={reason} onChange={(event) => { setReason(event.target.value); setFormError(""); }} disabled={disabled || retryLocked} placeholder={formKind === "income" ? "Contoh: tambahan modal dari penanggung jawab" : "Contoh: beli es batu"} /></>}
         {formError && <p id={`${uid}-error`} className={styles.error} role="alert">{formError}</p>}
         <div className={styles.formActions}>
-          <button type="button" className={styles.cancel} disabled={pending || retryLocked} onClick={backFromForm}>
+          <button data-ui="back" type="button" className={styles.cancel} disabled={pending || retryLocked} onClick={backFromForm}>
             <span aria-hidden="true">←</span> Kembali
           </button>
-          <button type="submit" className={styles.primary} disabled={disabled}>{pending ? "Menyimpan…" : retryLocked ? "Coba simpan lagi" : !day?.day_id ? "Mulai hari" : "Simpan catatan"}</button>
+          <button data-ui="primary" type="submit" className={styles.primary} disabled={disabled}>{pending ? "Menyimpan…" : retryLocked ? "Coba simpan lagi" : !day?.day_id ? "Mulai hari" : "Simpan catatan"}</button>
         </div>
         {retryLocked && <p className={styles.note}>Rincian dikunci sampai hasil terkonfirmasi. Gunakan “Muat ulang” untuk memeriksa server atau “Coba simpan lagi” dengan permintaan yang sama.</p>}
       </form>}
       {unavailable && !readError && <p className={styles.error} role="alert">Fitur kas belum tersedia untuk lokasi ini. Hubungi admin sebelum melanjutkan.</p>}
-      {day?.day_id && <details className={styles.history} open={movements.length > 0 || undefined}><summary>Catatan kas ({movements.length})</summary>{shown.length ? <ul>{shown.map((movement) => <li key={movement.id}><div><strong>{movement.reason}</strong><small>{movement.kind === "income" ? "Uang masuk" : "Pengeluaran"} · {localTime(movement.occurred_at, day.timezone)}</small></div><b className={movement.kind === "income" ? styles.income : styles.expense}>{movement.kind === "income" ? "+" : "−"}{money.format(movement.amount)}</b></li>)}</ul> : <p className={styles.note}>Belum ada uang masuk lain atau pengeluaran pada hari ini.</p>}{movements.length > 4 && <button type="button" className={styles.more} onClick={() => setShowAll((value) => !value)}>{showAll ? "Tampilkan 4 terbaru" : `Lihat semua ${movements.length} catatan`}</button>}</details>}
+      {day?.day_id && <details className={styles.history} open={movements.length > 0 || undefined}><summary>Catatan kas ({movements.length})</summary>{shown.length ? <ul>{shown.map((movement) => <li key={movement.id}><div><strong>{movement.reason}</strong><small>{movement.kind === "income" ? "Uang masuk" : "Pengeluaran"} · {localTime(movement.occurred_at, day.timezone)}</small></div><b className={movement.kind === "income" ? styles.income : styles.expense}>{movement.kind === "income" ? "+" : "−"}{money.format(movement.amount)}</b></li>)}</ul> : <p className={styles.note}>Belum ada uang masuk lain atau pengeluaran pada hari ini.</p>}{movements.length > 4 && <button data-ui="compact" type="button" className={styles.more} onClick={() => setShowAll((value) => !value)}>{showAll ? "Tampilkan 4 terbaru" : `Lihat semua ${movements.length} catatan`}</button>}</details>}
       </div>
     </section>
   );

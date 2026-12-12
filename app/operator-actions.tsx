@@ -1056,7 +1056,7 @@ export function OperatorActions({
               : submitActions[active]}
           >
             <div className={styles.formHeader}>
-              <button className={styles.back} type="button" disabled={pending} onClick={closeAction}>
+              <button data-ui="back" className={styles.back} type="button" disabled={pending} onClick={closeAction}>
                 <span aria-hidden="true">←</span> Kembali
               </button>
               <div>
@@ -1127,7 +1127,7 @@ export function OperatorActions({
                 <>
                   <div>
                     {!expiryOnly && expiredDiscardIds.length ? (
-                      <button className={`${styles.secondary} ${styles.expiryShortcut}`} type="button" onClick={() => chooseDiscard(expiredDiscardIds)}>
+                      <button data-ui="secondary" className={`${styles.secondary} ${styles.expiryShortcut}`} type="button" onClick={() => chooseDiscard(expiredDiscardIds)}>
                         Pilih semua kedaluwarsa
                       </button>
                     ) : null}
@@ -1280,7 +1280,7 @@ export function OperatorActions({
 
             </fieldset>
             <div className={styles.formFooter}>
-              <button className={styles.primary} type="submit" disabled={recoveringStock ? pending : cannotSubmit}>{pending ? "Menyimpan…" : recoveringStock ? "Lanjutkan pencatatan" : submitLabels[active]}</button>
+              <button data-ui={active === "discard" || active === "waste" ? "danger" : "primary"} className={styles.primary} type="submit" disabled={recoveringStock ? pending : cannotSubmit}>{pending ? "Menyimpan…" : recoveringStock ? "Lanjutkan pencatatan" : submitLabels[active]}</button>
             </div>
             {pending ? <p className={styles.help} role="status">Tunggu sampai penyimpanan selesai sebelum menutup formulir.</p> : null}
           </form>

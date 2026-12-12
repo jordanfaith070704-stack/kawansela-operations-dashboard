@@ -102,6 +102,40 @@ function IngredientPrice({ item }: { item: Item }) {
   return <>{itemMoney.format(cost)}<small>per {unitLabel(itemUnit(item))}</small></>;
 }
 
+function BatchIngredients({ items, quantities, onQuantity }: {
+  items: Item[];
+  quantities: Record<string, string>;
+  onQuantity: (id: string, amount: string) => void;
+}) {
+  const ingredients = items.filter(item => item.category === "ingredient");
+  if (!ingredients.length) {
+    return <p className={styles.muted}>Tambahkan bahan baku di Bahan &amp; kemasan terlebih dahulu.</p>;
+  }
+  return (
+    <fieldset className={styles.ingredients}>
+      <legend>Takaran untuk 1 batch</legend>
+      {ingredients.map(item => (
+        <label key={item.id}>
+          <span className={styles.ingredientInfo}>
+            <strong>{item.name}</strong>
+            <small>{item.sku}</small>
+            <span><IngredientPrice item={item} /></span>
+          </span>
+          <span className={styles.quantity}>
+            <input
+              type="number" inputMode="decimal" min="0" step="0.001" placeholder="0"
+              aria-label={`Jumlah ${item.name} (${item.unit})`}
+              value={quantities[item.id] ?? ""}
+              onChange={event => onQuantity(item.id, event.target.value)}
+            />
+            <span>{item.unit}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 function skuForName(name: string) {
   return name.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
 }
@@ -139,6 +173,7 @@ export function MasterCatalog({
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const recipeContent = useRef<HTMLDivElement>(null);
   const [selectedRecipeId, setSelectedRecipeId] = useState<string>("");
   const [editingRecipeName, setEditingRecipeName] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -248,6 +283,13 @@ export function MasterCatalog({
       ),
     });
   }, [selectedRecipeId, recipes]);
+
+  useEffect(() => {
+    if (tab === "recipes" && selectedRecipeId && !editingRecipeName && window.matchMedia("(max-width: 690px)").matches) {
+      recipeContent.current?.scrollIntoView({ block: "start" });
+      recipeContent.current?.focus({ preventScroll: true });
+    }
+  }, [tab, selectedRecipeId, editingRecipeName]);
 
   async function saveRecipeName() {
     if (!selectedRecipe || !draft.name.trim()) {
@@ -616,7 +658,7 @@ export function MasterCatalog({
   return (
     <section className={styles.catalog} aria-label="Master katalog">
       {focusedItems && onBack && !editingStockItem ? (
-        <button type="button" className={styles.catalogBack} onClick={onBack}>← Kembali</button>
+        <button data-ui="back" type="button" className={styles.catalogBack} onClick={onBack}>← Kembali</button>
       ) : null}
       {!focusedItems && !editingStockItem ? <div className={styles.tabs} role="tablist" aria-label="Master katalog">
         <button
@@ -648,17 +690,17 @@ export function MasterCatalog({
       ) : null}
 
       {catalogError ? (
-        <button type="button" className={styles.catalogBack} disabled={loading || saving} onClick={() => { setNotice(null); void loadCatalog(); }}>
+        <button data-ui="compact" type="button" className={styles.catalogBack} disabled={loading || saving} onClick={() => { setNotice(null); void loadCatalog(); }}>
           Muat ulang katalog
         </button>
       ) : null}
 
       {tab === "recipes" ? <details className={styles.guide}>
-        <summary>Panduan input resep + contoh Americano</summary>
+        <summary>Cara mengisi resep Americano</summary>
           <div>
-            <p><strong>Contoh Americano 1.200 mL:</strong> 160 mL espresso concentrate + 1.040 mL air = 8 gelas × 150 mL.</p>
-            <p>Jika concentrate Rp100.000 per L, isi biaya <strong>Rp100.000 per L</strong> di katalog bahan. Bahan per cup Rp2.000; cup + lid Rp730; total COGS contoh Rp2.730/cup.</p>
-            <p>Untuk mengubah resep, buka kartu produk lalu terbitkan versi baru. Histori batch lama tidak berubah.</p>
+            <p><strong>1 batch Americano</strong> menghasilkan 8 gelas. Gunakan 160 mL espresso concentrate dan 1.040 mL air.</p>
+            <p>Misalnya, harga konsentrat <strong>Rp100.000 per liter</strong>. Biaya kopi Rp2.000 per gelas. Jika cup dan tutupnya Rp730, HPP menjadi Rp2.730 per gelas.</p>
+            <p>Untuk mengubah resep, pilih menu lalu terbitkan versi baru. Resep baru berlaku mulai batch berikutnya.</p>
           </div>
       </details> : null}
 
@@ -700,7 +742,7 @@ export function MasterCatalog({
                   </span>
                   <small>{money.format(Number(recipe.selling_price))}{costs?.margin != null ? ` · margin ${number.format(costs.margin)}%` : ""}</small>
                 </button>
-                <button
+                <button data-ui="compact"
                   type="button"
                   className={styles.recipeQuickEdit}
                   onClick={() => beginRecipeNameEdit(recipe)}
@@ -715,12 +757,12 @@ export function MasterCatalog({
               </p>
             ) : null}
           </aside>
-          {selectedRecipeId ? <div className={styles.recipeContent}>
+          {selectedRecipeId ? <div ref={recipeContent} tabIndex={-1} className={styles.recipeContent}>
             {loading ? (
               <div className={styles.loading}>Memuat Resep Master…</div>
             ) : creatingRecipe ? (
               <form className={styles.editor} onSubmit={createRecipe}>
-                <button type="button" className={styles.backButton} disabled={saving} onClick={() => setSelectedRecipeId("")}>← Kembali ke daftar resep</button>
+                <button data-ui="back" type="button" className={styles.backButton} disabled={saving} onClick={() => setSelectedRecipeId("")}>← Kembali ke daftar resep</button>
                 <div className={styles.editorHead}>
                   <div>
                     <div className={styles.eyebrow}>RESEP BARU</div>
@@ -777,58 +819,11 @@ export function MasterCatalog({
                     />
                   </label>
                 </div>
-                <div className={styles.tableWrap}>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Bahan per batch</th>
-                        <th>Unit</th>
-                        <th>Jumlah tepat</th>
-                        <th>Biaya standar</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items
-                        .filter((item) => item.category === "ingredient")
-                        .map((item) => (
-                          <tr key={item.id}>
-                            <td>
-                              <strong>{item.name}</strong>
-                              <small>{item.sku}</small>
-                            </td>
-                            <td>{item.unit}</td>
-                            <td>
-                              <input
-                                aria-label={`Jumlah ${item.name}`}
-                                value={newDraft.quantities[item.id] ?? ""}
-                                onChange={(event) =>
-                                  setNewDraft((current) => ({
-                                    ...current,
-                                    quantities: {
-                                      ...current.quantities,
-                                      [item.id]: event.target.value,
-                                    },
-                                  }))
-                                }
-                                type="number"
-                                min="0"
-                                step="0.001"
-                                placeholder="0"
-                              />
-                            </td>
-                            <td>
-                              <IngredientPrice item={item} />
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-                {!items.some((item) => item.category === "ingredient") ? (
-                  <p className={styles.muted}>
-                    Tambahkan bahan baku di Bahan &amp; kemasan terlebih dahulu.
-                  </p>
-                ) : null}
+                <BatchIngredients items={items} quantities={newDraft.quantities}
+                  onQuantity={(id, amount) => setNewDraft(current => ({
+                    ...current, quantities: { ...current.quantities, [id]: amount },
+                  }))}
+                />
                 <label className={styles.note}>
                   Catatan versi
                   <textarea
@@ -847,9 +842,9 @@ export function MasterCatalog({
                 {priceNotice}
                 <div className={styles.formFooter}>
                   <span>
-                    1.200 mL per batch · 150 mL per porsi · 8 porsi teoritis.
+                    1 batch menghasilkan 8 porsi @ 150 mL.
                   </span>
-                  <button
+                  <button data-ui="primary"
                     type="submit"
                     disabled={
                       saving ||
@@ -862,7 +857,7 @@ export function MasterCatalog({
               </form>
             ) : selectedRecipe && selectedVersion ? (
               <>
-                <button type="button" className={styles.backButton} disabled={saving} onClick={() => setSelectedRecipeId("")}>← Kembali ke daftar resep</button>
+                <button data-ui="back" type="button" className={styles.backButton} disabled={saving} onClick={() => setSelectedRecipeId("")}>← Kembali ke daftar resep</button>
                 <header className={styles.recipeHeader}>
                   <div>
                     <div className={styles.eyebrow}>
@@ -881,10 +876,10 @@ export function MasterCatalog({
                           }
                           autoFocus
                         />
-                        <button type="button" onClick={() => void saveRecipeName()} disabled={saving}>
+                        <button data-ui="primary" type="button" onClick={() => void saveRecipeName()} disabled={saving}>
                           {saving ? "Menyimpan…" : "Simpan nama"}
                         </button>
-                        <button type="button" className={styles.secondaryButton} onClick={() => {
+                        <button data-ui="secondary" type="button" className={styles.secondaryButton} onClick={() => {
                           setDraft((current) => ({ ...current, name: selectedRecipe.name }));
                           setEditingRecipeName(false);
                         }} disabled={saving}>
@@ -894,20 +889,11 @@ export function MasterCatalog({
                     ) : (
                       <div className={styles.recipeNameLine}>
                         <h2>{selectedRecipe.name}</h2>
-                        <button type="button" className={styles.tableEdit} onClick={() => setEditingRecipeName(true)}>
+                        <button data-ui="compact" type="button" className={styles.tableEdit} onClick={() => setEditingRecipeName(true)}>
                           Edit nama
                         </button>
                       </div>
                     )}
-                    <p>
-                      {number.format(selectedVersion.batch_ml)} mL per batch · {number.format(selectedVersion.serving_ml)} mL per porsi.
-                      Publikasi hanya memengaruhi produksi berikutnya.
-                    </p>
-                  </div>
-                  <div className={styles.versionTag}>
-                    Aktif
-                    <br />
-                    <strong>V{selectedVersion.version}</strong>
                   </div>
                 </header>
                 <div className={styles.specs}>
@@ -942,9 +928,9 @@ export function MasterCatalog({
                   <div className={styles.editorHead}>
                     <div>
                       <div className={styles.eyebrow}>TERBITKAN VERSI BARU</div>
-                      <h3>Ubah standar produksi berikutnya</h3>
+                      <h3>Ubah resep</h3>
                     </div>
-                    <p>Versi aktif dan histori batch tidak ditimpa.</p>
+                    <p>Perubahan berlaku mulai batch berikutnya.</p>
                   </div>
                   <div className={styles.formGrid}>
                     <label>
@@ -995,47 +981,7 @@ export function MasterCatalog({
                       />
                     </label>
                   </div>
-                  <div className={styles.tableWrap}>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Bahan per batch</th>
-                          <th>Unit</th>
-                          <th>Jumlah</th>
-                          <th>Biaya standar</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {items
-                          .filter((item) => item.category === "ingredient")
-                          .map((item) => (
-                            <tr key={item.id}>
-                              <td>
-                                <strong>{item.name}</strong>
-                                <small>{item.sku}</small>
-                              </td>
-                              <td>{item.unit}</td>
-                              <td>
-                                <input
-                                  aria-label={`Jumlah ${item.name}`}
-                                  value={draft.quantities[item.id] ?? ""}
-                                  onChange={(event) =>
-                                    changeQuantity(item.id, event.target.value)
-                                  }
-                                  type="number"
-                                  min="0"
-                                  step="0.001"
-                                  placeholder="0"
-                                />
-                              </td>
-                              <td>
-                                <IngredientPrice item={item} />
-                              </td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <BatchIngredients items={items} quantities={draft.quantities} onQuantity={changeQuantity} />
                   <label className={styles.note}>
                     Alasan perubahan
                     <textarea
@@ -1057,7 +1003,7 @@ export function MasterCatalog({
                       Versi {selectedVersion.version + 1} akan dipakai untuk
                       batch baru.
                     </span>
-                    <button type="submit" disabled={saving}>
+                    <button data-ui="primary" type="submit" disabled={saving}>
                       {saving
                         ? "Menerbitkan…"
                         : `Terbitkan versi ${selectedVersion.version + 1}`}
@@ -1095,7 +1041,8 @@ export function MasterCatalog({
               </>
             ) : (
               <div className={styles.loading}>
-                Pilih resep untuk melihat detail.
+                Versi aktif resep belum tersedia.
+                <button data-ui="back" type="button" onClick={() => setSelectedRecipeId("")}>← Kembali ke daftar resep</button>
               </div>
             )}
           </div> : null}
@@ -1104,7 +1051,7 @@ export function MasterCatalog({
         <div className={styles.itemCatalog}>
           {editingStockItem ? (
             <section className={styles.itemCatalogPanel}>
-              <button type="button" className={styles.catalogBack} disabled={saving} onClick={closeItemEditor}>← Kembali ke daftar bahan</button>
+              <button data-ui="back" type="button" className={styles.catalogBack} disabled={saving} onClick={closeItemEditor}>← Kembali ke daftar bahan</button>
               <h2 ref={itemEditorHeading} tabIndex={-1}>{currentItem ? `Edit ${currentItem.name}` : "Tambah bahan atau kemasan"}</h2>
               <form id="master-item-editor" aria-label={currentItem ? "Edit item katalog" : "Tambah bahan atau kemasan"} className={styles.stockEditor} onSubmit={saveItem}>
                 <label>Nama item
@@ -1149,8 +1096,8 @@ export function MasterCatalog({
                   </div>
                 </details>
                 <div className={styles.stockEditorFooter}>
-                  <button type="button" className={styles.catalogBack} disabled={saving} onClick={closeItemEditor}>Batal</button>
-                  <button type="submit" className={styles.stockPrimary} disabled={saving || loading || catalogError}>{saving ? "Menyimpan…" : currentItem ? "Simpan perubahan" : "Simpan item"}</button>
+                  <button data-ui="secondary" type="button" className={styles.catalogBack} disabled={saving} onClick={closeItemEditor}>Batal</button>
+                  <button data-ui="primary" type="submit" className={styles.stockPrimary} disabled={saving || loading || catalogError}>{saving ? "Menyimpan…" : currentItem ? "Simpan perubahan" : "Simpan item"}</button>
                 </div>
               </form>
             </section>
@@ -1162,7 +1109,7 @@ export function MasterCatalog({
                     <h2 ref={itemListHeading} tabIndex={-1}>Daftar bahan & kemasan</h2>
                     <p>Tambah item untuk dipakai di stok gerobak.</p>
                   </div>
-                  <button type="button" className={styles.stockPrimary} disabled={loading || catalogError || saving} onClick={openNewItem}>
+                  <button data-ui="primary" type="button" className={styles.stockPrimary} disabled={loading || catalogError || saving} onClick={openNewItem}>
                     Tambah bahan atau kemasan
                   </button>
                 </div>
@@ -1186,7 +1133,7 @@ export function MasterCatalog({
                           <small>{item.category === "ingredient" ? "Bahan baku" : "Kemasan"} · {unitLabel(itemUnit(item))} · {item.sku}</small>
                           <small>{item.operator_stock_tracked === false ? "Tidak dihitung dalam stok gerobak" : unitCost(item) > 0 ? `${itemMoney.format(unitCost(item))} / ${unitLabel(itemUnit(item))}` : "Biaya belum diisi"}</small>
                         </div>
-                        <button type="button" className={styles.catalogBack} disabled={loading || saving || catalogError} aria-label={`Edit ${item.name}`} onClick={() => beginItemEdit(item)}>Edit</button>
+                        <button data-ui="compact" type="button" className={styles.catalogBack} disabled={loading || saving || catalogError} aria-label={`Edit ${item.name}`} onClick={() => beginItemEdit(item)}>Edit</button>
                       </li>
                     ))}
                   </ul>
@@ -1208,7 +1155,7 @@ export function MasterCatalog({
                     placeholder="Lead time"
                     required
                   />
-                  <button disabled={saving} type="submit">
+                  <button data-ui="primary" disabled={saving} type="submit">
                     Tambah
                   </button>
                 </form>
@@ -1219,16 +1166,16 @@ export function MasterCatalog({
                         <div className={styles.rowEditor}>
                           <input aria-label="Nama pemasok" value={supplierDraft.name} onChange={(event) => setSupplierDraft((current) => ({ ...current, name: event.target.value }))} />
                           <input aria-label="Lead time hari" type="number" min="0" step="1" value={supplierDraft.leadDays} onChange={(event) => setSupplierDraft((current) => ({ ...current, leadDays: event.target.value }))} />
-                          <button type="button" disabled={saving} onClick={() => void saveSupplier(supplier.id)}>Simpan</button>
-                          <button type="button" className={styles.secondaryButton} onClick={() => setEditingSupplierId("")}>Batal</button>
+                          <button data-ui="primary" type="button" disabled={saving} onClick={() => void saveSupplier(supplier.id)}>Simpan</button>
+                          <button data-ui="secondary" type="button" className={styles.secondaryButton} onClick={() => setEditingSupplierId("")}>Batal</button>
                         </div>
                       ) : (
                         <>
                           <div><strong>{supplier.name}</strong><small>{supplier.is_active ? "Aktif" : "Tidak aktif"} · {supplier.lead_days} hari</small></div>
                           <div className={styles.rowActions}>
-                            <button type="button" onClick={() => beginSupplierEdit(supplier)}>Edit</button>
-                            <button type="button" onClick={() => void toggleSupplier(supplier)}>{supplier.is_active ? "Nonaktifkan" : "Aktifkan"}</button>
-                            <button type="button" className={styles.dangerButton} onClick={() => void removeSupplier(supplier)}>Hapus</button>
+                            <button data-ui="compact" type="button" onClick={() => beginSupplierEdit(supplier)}>Edit</button>
+                            <button data-ui="compact" type="button" onClick={() => void toggleSupplier(supplier)}>{supplier.is_active ? "Nonaktifkan" : "Aktifkan"}</button>
+                            <button data-ui="danger" type="button" className={styles.dangerButton} onClick={() => void removeSupplier(supplier)}>Hapus</button>
                           </div>
                         </>
                       )}

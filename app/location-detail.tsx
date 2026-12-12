@@ -218,7 +218,7 @@ export function LocationDetail({
   return (
     <div className={styles.wrap}>
       <section className={styles.heading}>
-        <button type="button" onClick={() => {
+        <button data-ui="back" type="button" onClick={() => {
           if (sectionStack.length > 1) setSectionStack((stack) => stack.slice(0, -1));
           else onBack();
         }} className={styles.back}>
@@ -250,7 +250,7 @@ export function LocationDetail({
       {error ? (
         <div className={styles.error} role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => void load()}>Coba lagi</button>
+          <button data-ui="compact" type="button" onClick={() => void load()}>Coba lagi</button>
         </div>
       ) : null}
 
@@ -336,7 +336,7 @@ export function LocationDetail({
                   />
                   hari
                 </label>
-                <button
+                <button data-ui="compact"
                   type="button"
                   disabled={savingLead === row.item_id}
                   onClick={() => void saveLeadTime(row.item_id)}
@@ -362,7 +362,7 @@ export function LocationDetail({
               laporan dan audit.
             </p>
           </div>
-          <button type="button" disabled={archiving} onClick={() => void archiveLocation()}>
+          <button data-ui="danger" type="button" disabled={archiving} onClick={() => void archiveLocation()}>
             {archiving ? "Menghapus…" : "Hapus cart"}
           </button>
         </section>

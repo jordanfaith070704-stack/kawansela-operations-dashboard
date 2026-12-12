@@ -461,7 +461,7 @@ export function OperatorOperations({
     <OperatorDrinkStock stock={drinkStock} unavailable={drinkStockError}>{productionAction}</OperatorDrinkStock>
   );
   const recipesButton = navigation ? (
-    <button className={styles.taskButton} type="button" onClick={() => navigation.openView("Resep")}>
+    <button data-ui="secondary" className={styles.taskButton} type="button" onClick={() => navigation.openView("Resep")}>
       Lihat resep
     </button>
   ) : null;
@@ -506,7 +506,7 @@ export function OperatorOperations({
       <div className={styles.wrap}>
         <div className={styles.empty} role="alert">
           {error}{" "}
-          <button type="button" onClick={refresh}>
+          <button data-ui="secondary" type="button" onClick={refresh}>
             Coba lagi
           </button>
         </div>
@@ -587,7 +587,7 @@ export function OperatorOperations({
     return <section className={styles.panel} aria-label="Audit stok mingguan">
       <p>Hitung stok bahan dan kemasan yang ada, lalu periksa selisih dengan catatan sistem.</p>
       {loading ? <p role="status">Memuat daftar audit…</p> : !countPlan ? (
-        <button type="button" className={styles.taskButton} onClick={refresh}>Coba muat daftar audit lagi</button>
+        <button data-ui="secondary" type="button" className={styles.taskButton} onClick={refresh}>Coba muat daftar audit lagi</button>
       ) : auditNotice ?? <OperatorActions locationId={locationId} recipeVersions={recipeVersions}
         countPlan={countPlan} countItems={countItems} visibleKinds={["count"]}
         defaultCountMode="full" onCommitted={refresh} />}
@@ -615,14 +615,14 @@ export function OperatorOperations({
         </nav>
         {issue && <div className={styles.stockStatus} role="status">
           <span>{loading ? "Memuat ulang stok…" : `${issue} belum bisa dimuat.`}</span>
-          <button type="button" className={styles.taskButton} onClick={retryStock} disabled={loading}>Muat ulang stok</button>
+          <button data-ui="secondary" type="button" className={styles.taskButton} onClick={retryStock} disabled={loading}>Muat ulang stok</button>
         </div>}
         {stockSection === "drinks" ? (
           <>
             {!loading && !batchesError && expiredCount > 0 && (
               <aside className={styles.expiredNotice} aria-label="Pengingat batch kedaluwarsa">
                 <strong>{quantity.format(expiredCount)} batch kedaluwarsa masih tersisa</strong>
-                <button type="button" className={styles.taskButton} onClick={() => {
+                <button data-ui="danger" type="button" className={styles.taskButton} onClick={() => {
                   setManageBatchesExpanded(true);
                   setOpenExpired(true);
                 }}>Buang batch kedaluwarsa</button>
@@ -659,7 +659,7 @@ export function OperatorOperations({
                 />
                 {navigation ? (
                   <p className={styles.homeSecondaryNote}>
-                    <button className={styles.taskButton} type="button" onClick={() => navigation.openView("Produksi")}>
+                    <button data-ui="secondary" className={styles.taskButton} type="button" onClick={() => navigation.openView("Produksi")}>
                       Produksi dan riwayat
                     </button>
                   </p>
@@ -713,7 +713,7 @@ export function OperatorOperations({
                     {auditNotice}
                     {!countPlan && <div className={styles.stockStatus} role="status">
                       <span>Daftar hitung fisik belum bisa dimuat.</span>
-                      <button type="button" className={styles.taskButton} onClick={retryStock}>Coba lagi</button>
+                      <button data-ui="secondary" type="button" className={styles.taskButton} onClick={retryStock}>Coba lagi</button>
                     </div>}
                     <OperatorActions locationId={locationId} recipeVersions={recipeVersions} countItems={countItems}
                       countPlan={countPlan} preparedBatches={preparedBatches}
@@ -734,7 +734,7 @@ export function OperatorOperations({
     const version = recipe?.recipe_versions.find((item) => item.version === recipe.active_version);
     if (recipe && version) return <div className={styles.wrap}><article className={styles.recipeDetail}>
       {!navigation ? (
-        <button type="button" className={styles.backButton} onClick={() => setLocalRecipeId(null)}>
+        <button data-ui="back" type="button" className={styles.backButton} onClick={() => setLocalRecipeId(null)}>
           Kembali ke daftar resep
         </button>
       ) : null}
@@ -766,7 +766,7 @@ export function OperatorOperations({
     <div className={`${styles.wrap} ${styles.closePage}`}>
       {closeDate && <time dateTime={drinkClosePlan?.business_date}>{closeDate}</time>}
       {closeConflict && !loading && !closeError && <div className={styles.warning} role="alert">{closeConflict}</div>}
-      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Hasil stok dan kas tersimpan. Jumlah batch tetap sama.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : null}
+      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Hasil stok dan kas tersimpan. Jumlah batch tetap sama.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button data-ui="secondary" type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : null}
       {/* Keep the drink draft mounted during a cash refresh. A different date,
           location or stock snapshot remounts the keyed form in OperatorActions. */}
       {drinkClosePlan && !closeError && !closeStatus.closed && !closeStatus.invalidated && !todayPayments.otherCount ?

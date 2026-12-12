@@ -1,5 +1,7 @@
 "use client";
 
+import { Banknote, CalendarDays, Plus, QrCode } from "lucide-react";
+import { CupArt } from "./kawan-art";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./operator-register.module.css";
@@ -415,7 +417,7 @@ export function OperatorRegister({
     <section className={styles.register} aria-label="Kasir">
       <div className={styles.today}>
         <time dateTime={clock.date.format(now)} suppressHydrationWarning>
-          {clock.label.format(now)} · {clock.zoneLabel}
+          <CalendarDays aria-hidden="true" size={15} />{clock.label.format(now)} · {clock.zoneLabel}
         </time>
         <div className={styles.recap}>
           <span>{closed ? "Status kasir" : editing ? "Bisa ditambah" : "Siap dijual"}<strong>{closed ? "Sudah tutup" : sellable === null ? "—" : `${number.format(sellable)} gelas`}</strong></span>
@@ -432,7 +434,7 @@ export function OperatorRegister({
       {!closed && prepared === 0 && Boolean(menu?.length) && onOpenProduction ? (
         <div className={`${styles.notice} ${styles.noDrinks}`}>
           <span>Minuman jadi habis.</span>
-          <button type="button" onClick={onOpenProduction}>Buat batch</button>
+          <button data-ui="primary" type="button" onClick={onOpenProduction}>Buat batch</button>
         </div>
       ) : null}
 
@@ -443,14 +445,14 @@ export function OperatorRegister({
       {error ? (
         <div className={styles.notice} role="alert">
           <p>{error}</p>
-          {onReload ? <button type="button" onClick={onReload}>Muat ulang</button> : null}
+          {onReload ? <button data-ui="compact" type="button" onClick={onReload}>Muat ulang</button> : null}
         </div>
       ) : null}
 
       {!closed && stockNotice ? (
         <div className={`${styles.notice} ${styles.stockNotice}`}>
           <p role="status">{stockNotice}</p>
-          {onOpenPackaging ? <button type="button" onClick={onOpenPackaging}>Cek kemasan</button> : null}
+          {onOpenPackaging ? <button data-ui="compact" type="button" onClick={onOpenPackaging}>Cek kemasan</button> : null}
         </div>
       ) : null}
 
@@ -486,7 +488,7 @@ export function OperatorRegister({
                   </span>
                   {isAmericano ? (
                     <Image src="/menu/americano.webp" alt="" width={56} height={56} className={styles.menuPhoto} />
-                  ) : null}
+                  ) : <CupArt name={item.name} className={styles.menuPhoto} />}
                   <span className={styles.menuStock} data-available={!closed && !locked && Boolean(allowed)}>
                     <span>
                       {stockLabel()}
@@ -497,6 +499,8 @@ export function OperatorRegister({
                       <span className={styles.menuOrdered} aria-label={`${number.format(ordered)} di pesanan`}>
                         {number.format(ordered)}
                       </span>
+                    ) : !locked && canAddItem(item, cart) ? (
+                      <span className={styles.addIcon}><Plus aria-hidden="true" size={17} strokeWidth={2.6}/></span>
                     ) : null}
                   </span>
                 </button>
@@ -557,7 +561,7 @@ export function OperatorRegister({
           {editing && priceChanged ? (
             <div className={styles.notice} role="status">
               <p>Harga menu berubah. Perbarui harga dan cek total sebelum mencatat.</p>
-              <button type="button" onClick={acceptCurrentPrices}>Pakai harga terbaru</button>
+              <button data-ui="compact" type="button" onClick={acceptCurrentPrices}>Pakai harga terbaru</button>
             </div>
           ) : null}
 
@@ -572,7 +576,7 @@ export function OperatorRegister({
             Jika belum tercatat, simpan ulang akan memakai tanggal hari ini.
           </p>}
           {pending || retry ? (
-            <button type="button" className={styles.payCash} disabled={pending} onClick={() => void savePayment()}>
+            <button data-ui="primary" type="button" className={styles.payCash} disabled={pending} onClick={() => void savePayment()}>
               {pending ? "Menyimpan…" : "Coba simpan lagi"}
             </button>
           ) : closed ? (
@@ -584,9 +588,9 @@ export function OperatorRegister({
             <>
               <div className={styles.paymentActions}>
                 <button type="button" className={styles.payCash} disabled={!canPay}
-                  onClick={() => void savePayment("cash")}>Catat tunai</button>
+                  onClick={() => void savePayment("cash")}><Banknote size={21} aria-hidden="true"/>Catat tunai</button>
                 <button type="button" className={styles.payQris} disabled={!canPay}
-                  onClick={() => void savePayment("qris_static")}>Catat QRIS</button>
+                  onClick={() => void savePayment("qris_static")}><QrCode size={20} aria-hidden="true"/>Catat QRIS</button>
               </div>
               <p className={styles.hint}>Untuk QRIS, catat setelah pembayaran diterima.</p>
             </>

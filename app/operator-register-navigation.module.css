@@ -27,7 +27,7 @@
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
-  font: 700 clamp(.75rem, 3.2vw, .8125rem)/1.15 Arial, Helvetica, sans-serif;
+  font: 700 clamp(.75rem, 3.2vw, .8125rem)/1.15 var(--display-font);
   cursor: pointer;
 }
 
@@ -114,3 +114,14 @@
     background: var(--bg);
   }
 }
+
+.item { justify-content: flex-start; min-height: 64px; padding: 10px 14px; }
+.itemIcon { display: grid; place-items: center; background: var(--leaf); color: var(--green); width: 38px; height: 38px; border-radius: 12px; }
+.list li:nth-child(3n+2) .itemIcon { background: var(--peach); color: #7b3719; }
+.list li:nth-child(3n) .itemIcon { background: #fff0be; color: #664e10; }
+.chevron { margin-left: auto; }
+.signOut { display: inline-flex; align-items: center; gap: 8px; padding-inline: 14px; color: var(--red); }
+.cartIdentity { display:flex; align-items:baseline; flex-wrap:wrap; gap: 4px 10px; }
+.bottomNav button { border-radius: 12px; gap: 4px; line-height:1.2; font-weight: 650; }
+.bottomNav button[aria-current] { font-weight:750; }
+@media(max-width:355px) { .bottomNav button { font-size:11px; } }

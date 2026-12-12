@@ -238,7 +238,7 @@ export function OperatorClose({ locationId, plan, cashDay, cashSales, qrisSales,
               {counts && <strong data-warn={Boolean(differences)}>{differences ? `Selisih di ${differences} menu` : "Semua sesuai"}</strong>}</div> :
               !stock && counts && <small>{needsNote && !draft.note.trim() ?
                 "Ada selisih kas. Isi alasannya di bawah QRIS." : "Stok dan kas disimpan bersama. Jumlah batch tidak berubah."}</small>}
-          <button className={s.primary} type="submit" disabled={pending}>{pending ? "Menyimpan…" : stock ? "Lanjut ke tunai & QRIS →" :
+          <button data-ui="primary" className={s.primary} type="submit" disabled={pending}>{pending ? "Menyimpan…" : stock ? "Lanjut ke tunai & QRIS →" :
             !counts ? "Lengkapi stok minuman →" : "Simpan tutup hari"}</button>
         </footer>
       </form>}

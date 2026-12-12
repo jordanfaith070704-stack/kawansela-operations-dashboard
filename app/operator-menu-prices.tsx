@@ -201,7 +201,7 @@ export function OperatorMenuPrices({
       {readError ? (
         <div className={styles.loadError} role="alert">
           <p>Harga jual belum bisa dimuat.</p>
-          <button type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
+          <button data-ui="compact" type="button" className={styles.secondary} onClick={() => void load()}>Muat ulang</button>
         </div>
       ) : null}
 
@@ -217,7 +217,7 @@ export function OperatorMenuPrices({
                   noValidate onKeyDown={(event) => {
                     if (event.key === "Escape") returnToList(row.id);
                   }}>
-                  <button type="button" className={styles.back} disabled={pending}
+                  <button data-ui="back" type="button" className={styles.back} disabled={pending}
                     onClick={() => returnToList(row.id)}>
                     <span aria-hidden="true">←</span> Kembali ke daftar harga
                   </button>
@@ -247,7 +247,7 @@ export function OperatorMenuPrices({
                   {status}
 
                   <div className={styles.actions}>
-                    <button type="submit" className={styles.save}
+                    <button data-ui="primary" type="submit" className={styles.save}
                       disabled={pending || parsePrice(edit.value) === edit.expected}>
                       {pending ? "Menyimpan…" : "Simpan"}
                     </button>

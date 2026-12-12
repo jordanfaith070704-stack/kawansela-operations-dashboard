@@ -259,7 +259,7 @@ export function CoachTarget({
           </div>
           <label>Hari jualan per bulan<input type="text" inputMode="numeric" value={plan.days}
             onChange={event => { if (/^\d{0,2}$/.test(event.target.value)) onUpdate({ ...plan, days: event.target.value }); }} /></label>
-          {/singkawang/i.test(data.city) && <small className={styles.note}>
+          {/singkawang/i.test(data.city) && <small className={styles.reference}>
             UMK Singkawang 2026 {asMoney(SINGKAWANG_UMK_2026)}. <a href={UMK_SOURCE} target="_blank" rel="noopener noreferrer">Lihat sumber</a>
           </small>}
         </div></div>
@@ -318,7 +318,7 @@ export function CoachTarget({
         </div></div>
       </div>
     </div>
-    <button className={calculatorStyles.recalculate} type="button"
+    <button data-ui="confirm" className={calculatorStyles.recalculate} type="button"
       disabled={refreshing && selected === "actual" && !missingGoal && expenses !== null}
       onClick={() => {
         setRecalculated(true);
