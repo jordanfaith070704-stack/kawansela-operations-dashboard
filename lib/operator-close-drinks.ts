@@ -36,11 +36,43 @@ export function countedDrinks(plan: DrinkClosePlan | null, values: Record<string
   if (!plan || plan.closed || (!plan.drinks.length && !emptyChecked)) return null;
   const rows: DrinkCount[] = [];
   for (const drink of plan.drinks) {
-    const raw = values[drink.recipe_id] ?? "";
-    if (!/^\d+$/.test(raw)) return null;
-    const cups = Number(raw);
-    if (!Number.isSafeInteger(cups) || cups > 2147483647) return null;
+    const cups = readCount(values[drink.recipe_id] ?? "");
+    if (cups === null) return null;
     rows.push({ recipe_id: drink.recipe_id, expected_cups: drink.expected_cups, actual_cups: cups });
   }
   return rows;
+}
+
+export function readCount(raw: string): number | null {
+  return /^\d+$/.test(raw) && Number(raw) <= 2147483647 ? Number(raw) : null;
+}
+
+export function readRupiah(raw: string): number | null {
+  return /^\d+$/.test(raw) && Number(raw) <= 999999999999 ? Number(raw) : null;
+}
+
+export type PaymentDraft = {
+  opening: string;
+  cash: string;
+  qris: string;
+  refund: string;
+  note: string;
+};
+
+export function paymentComparison(draft: PaymentDraft, cashSales: number, qrisSales: number,
+  day?: { openingCash: number; incomeTotal: number; expenseTotal: number }) {
+  const opening = day?.openingCash ?? readRupiah(draft.opening);
+  const cash = readRupiah(draft.cash);
+  const qris = readRupiah(draft.qris);
+  const refund = readRupiah(draft.refund);
+  const expected = opening === null || refund === null ? null
+    : opening + cashSales + (day?.incomeTotal ?? 0) - (day?.expenseTotal ?? 0) - refund;
+  const cashDiff = cash === null || expected === null ? null : cash - expected;
+  const qrisDiff = qris === null ? null : qris - qrisSales;
+  const needsNote = Boolean(cashDiff || qrisDiff);
+  const note = draft.note.trim();
+  const payments = expected === null || opening === null || cash === null || qris === null || refund === null || (needsNote && !note)
+    ? null
+    : { openingCash: opening, actualCash: cash, actualQris: qris, cashRefund: refund, otherCashIn: 0, expectedCash: expected, expectedQris: qrisSales, note };
+  return { expected, cashDiff, qrisDiff, needsNote, payments };
 }

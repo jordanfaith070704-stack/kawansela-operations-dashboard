@@ -388,6 +388,7 @@ function DatedCartReceipts({ locationId, businessDate }: { locationId: string; b
 
 type SalesViewProps = {
   locationId: string | null;
+  timeZone?: string;
   master?: boolean;
   initialHistoryOpen?: boolean;
   initialReceiptDate?: string;
@@ -401,7 +402,7 @@ export function SalesView(props: SalesViewProps) {
   return <PeriodSalesReport {...props} />;
 }
 
-function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = false, onOpenCart }: SalesViewProps) {
+function PeriodSalesReport({ locationId, timeZone, master = false, initialHistoryOpen = false, onOpenCart }: SalesViewProps) {
   const [rows, setRows] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -418,7 +419,7 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
   const [cartPerformance, setCartPerformance] = useState<CartPerformance[]>([]);
   const [cartPerformanceError, setCartPerformanceError] = useState(false);
   const [showTransactions, setShowTransactions] = useState(!master);
-  const [displayTimeZone, setDisplayTimeZone] = useState("Asia/Jakarta");
+  const [displayTimeZone, setDisplayTimeZone] = useState(timeZone || "Asia/Jakarta");
   const historyElement = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (!initialHistoryOpen || !historyElement.current) return;
@@ -438,7 +439,8 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
       setRows([]);
       setRollups([]);
       setProductRecap([]);
-      setRecapError(false);
+      // An interrupted initial request must not look like zero net sales.
+      setRecapError(!master);
       setTotalsUnavailable(true);
       setLastUpdatedAt(null);
       lastUpdatedRef.current = null;
@@ -446,8 +448,8 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
     setError("");
     try {
       const db = createClient();
-      let reportTimeZone = "Asia/Jakarta";
-      if (locationId) {
+      let reportTimeZone = timeZone || "Asia/Jakarta";
+      if (locationId && !timeZone) {
         const { data: location } = await db.from("locations").select("timezone").eq("id", locationId).abortSignal(controller.signal).maybeSingle();
         reportTimeZone = location?.timezone ?? reportTimeZone;
       }
@@ -492,14 +494,18 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
           qris: Number(row.qris),
         })));
       }
-      setProductRecap(productResult.error ? [] : ((productResult.data ?? []) as ProductRecap[]).map((row) => ({
+      const missingRecap = Boolean(productResult.error) || !Array.isArray(productResult.data) ||
+        productResult.data.some((row: ProductRecap) => !row || typeof row.product_name !== "string" ||
+          row.cups == null || !Number.isSafeInteger(Number(row.cups)) ||
+          row.revenue == null || !Number.isFinite(Number(row.revenue)));
+      setProductRecap(missingRecap ? [] : (productResult.data as ProductRecap[]).map((row) => ({
         ...row,
         cups: Number(row.cups),
         revenue: Number(row.revenue),
         previous_cups: Number(row.previous_cups ?? 0),
         previous_revenue: Number(row.previous_revenue ?? 0),
       })));
-      setRecapError(Boolean(productResult.error));
+      setRecapError(missingRecap);
       setCartPerformance(cartPerformanceResult.error ? [] : ((cartPerformanceResult.data ?? []) as CartPerformance[]).map((row) => ({
         ...row,
         cups: Number(row.cups),
@@ -508,7 +514,7 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         active_days: Number(row.active_days),
       })));
       setCartPerformanceError(Boolean(cartPerformanceResult.error));
-      if (rollupResult.error || salesResult.error || controller.signal.aborted) {
+      if (rollupResult.error || salesResult.error || (!master && missingRecap) || controller.signal.aborted) {
         setError(lastUpdatedRef.current
           ? "Pembaruan belum lengkap. Sebagian angka memakai data terakhir."
           : "Sebagian data penjualan belum dapat dimuat.");
@@ -530,7 +536,7 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         setRefreshing(false);
       }
     }
-  }, [locationId, master, period]);
+  }, [locationId, timeZone, master, period]);
 
   useEffect(() => {
     void load();
@@ -575,7 +581,8 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
     !receiptSearch || [receipt.reference ?? "", ...receipt.rows.map(row => row.recipes?.name ?? "")].join(" ").toLocaleLowerCase("id-ID").includes(receiptSearch)
   ), [receiptGroups, receiptSearch]);
   const visibleReceipts = !master && !showAllHistory ? filteredReceipts.slice(0, 5) : filteredReceipts;
-  const metricValue = (value: number, currency = true) => loading || totalsUnavailable ? "—" : currency ? money.format(value) : String(value);
+  const metricValue = (value: number, currency = true, unavailable = totalsUnavailable) =>
+    loading || unavailable ? "—" : currency ? money.format(value) : String(value);
 
   const chart = useMemo(
     () => rollups.map((row) => ({
@@ -704,14 +711,16 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
           </button>
         ))}
       </div>);
+  // Product recap deducts refunds like Kasir and Coach. The rollup keeps the
+  // original receipt amounts for payment reconciliation and the time chart.
   const salesMetrics = (<section className={styles.metrics}>
         <article className={styles.metric}>
-          <span>{master ? `OMZET TERCATAT · ${periodLabel.toUpperCase()}` : "Omzet tercatat"}</span>
-          <strong>{metricValue(summary.revenue)}</strong>
+          <span>{master ? `OMZET TERCATAT · ${periodLabel.toUpperCase()}` : "Omzet bersih"}</span>
+          <strong>{master ? metricValue(summary.revenue) : metricValue(currentProductRevenue, true, recapError)}</strong>
         </article>
         <article className={styles.metric}>
-          <span>{master ? `GELAS TERCATAT · ${periodLabel.toUpperCase()}` : "Gelas tercatat"}</span>
-          <strong>{metricValue(summary.cups, false)}</strong>
+          <span>{master ? `GELAS TERCATAT · ${periodLabel.toUpperCase()}` : "Gelas terjual"}</span>
+          <strong>{master ? metricValue(summary.cups, false) : metricValue(currentProductCups, false, recapError)}</strong>
         </article>
         {master ? <article className={styles.metric}>
           <span>COGS TERJUAL</span>
@@ -741,7 +750,7 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         <div>
           <h2>{period === "day" ? "Penjualan per jam" : "Penjualan per hari"}</h2>
           <div className={styles.sub}>
-            Hanya waktu yang memiliki transaksi.
+            {master ? "Hanya waktu yang memiliki transaksi." : "Nilai struk sebelum pengembalian dana."}
           </div>
         </div>
         {!loading && chart.length ? (
@@ -831,12 +840,12 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
               <div>
                 <span>PERUBAHAN OMZET</span>
                 <strong className={revenueTrend !== null && revenueTrend < 0 ? styles.trendDown : styles.trendUp}>
-                  {loading ? "—" : revenueTrend === null ? "Baru" : `${revenueTrend >= 0 ? "+" : ""}${revenueTrend.toFixed(0)}%`}
+                  {loading || (!master && recapError) ? "—" : revenueTrend === null ? "Baru" : `${revenueTrend >= 0 ? "+" : ""}${revenueTrend.toFixed(0)}%`}
                 </strong>
-                <small>Omzet bersih sebelumnya {money.format(previousRevenue)}</small>
+                <small>Omzet bersih sebelumnya {master ? money.format(previousRevenue) : metricValue(previousRevenue, true, recapError)}</small>
               </div>
               <div>
-                <span>HARI TERBAIK</span>
+                <span>{master ? "HARI TERBAIK" : "HARI TERBAIK SEBELUM REFUND"}</span>
                 <strong>{loading ? "—" : bestDay?.label ?? "Belum ada"}</strong>
                 <small>{bestDay ? `${bestDay.cups} cup · ${money.format(bestDay.value)}` : "Menunggu transaksi"}</small>
               </div>
@@ -855,10 +864,10 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
         {reportWarning}
         <article className={styles.panel}>
           <h2>Menu terlaris</h2>
-          <p className={styles.sub}>Diurutkan dari jumlah gelas terjual setelah pengembalian dana.</p>
+          <p className={styles.sub}>Omzet dan jumlah gelas sudah dikurangi pengembalian dana.</p>
           {loading ? (
             <p className={styles.menuNotice}>Memuat penjualan…</p>
-          ) : recapError || (totalsUnavailable && !soldProducts.length) ? (
+          ) : recapError ? (
             <p className={styles.menuNotice}>Daftar penjualan belum bisa dimuat.</p>
           ) : rankedMenu.length ? (
             <ol className={styles.menuList}>
@@ -872,7 +881,7 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
               ))}
             </ol>
           ) : (
-            <p className={styles.menuNotice}>{summary.cups > 0 && !totalsUnavailable ? "Semua gelas yang terjual pada periode ini sudah direfund." : "Belum ada menu terjual untuk periode ini."}</p>
+            <p className={styles.menuNotice}>{summary.cups > 0 && !totalsUnavailable ? "Semua gelas yang terjual pada periode ini sudah direfund." : "Belum ada penjualan bersih pada periode ini."}</p>
           )}
         </article>
         <details ref={historyElement} className={styles.reportDetails}>
@@ -884,6 +893,7 @@ function PeriodSalesReport({ locationId, master = false, initialHistoryOpen = fa
           <div className={styles.reportDetailsBody}>
             <article className={styles.panel}>
               <div className={styles.operatorPayments}>
+                <span>Total sebelum refund <strong>{metricValue(summary.revenue)}</strong></span>
                 <span>Tunai <strong>{metricValue(summary.cash)}</strong></span>
                 <span>QRIS <strong>{metricValue(summary.qris)}</strong></span>
                 {!loading && !totalsUnavailable && otherPayments !== 0 ? (

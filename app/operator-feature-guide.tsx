@@ -169,20 +169,36 @@ const guides = {
           "Gunakan catatan kas untuk uang lain yang masuk atau keluar. Penjualan tunai dicatat melalui Kasir.",
         ],
       },
+      audit: {
+        title: "Audit stok mingguan",
+        film: {
+          file: "audit-stok",
+          transcript: [
+            "Buka Audit stok mingguan di Pengaturan sebelum menutup hari, lalu ketuk Hitung fisik.",
+            "Pilih Pemeriksaan lengkap. Dalam contoh ini, sistem mencatat 10 cup dan yang dihitung 9. Selisihnya kurang 1 cup.",
+            "Isi semua bahan dan kemasan. Periksa selisih dan pilih Simpan hasil hitung.",
+          ],
+        },
+        steps: [
+          "Buka Pengaturan → Audit stok mingguan sebelum Tutup Hari. Ketuk Hitung fisik dan pilih Pemeriksaan lengkap.",
+          "Isi sisa tiap bahan dan kemasan sesuai satuannya. Misalnya, isi 1 untuk 1 liter espresso concentrate. Kalau habis, isi 0.",
+          "Cek selisih dan ketuk Simpan hasil hitung. Sisa minuman yang sudah diracik dihitung terpisah di Tutup Hari.",
+        ],
+      },
       close: {
         title: "Tutup hari",
         film: {
-          file: "tutup-hari",
+          file: "rekonsiliasi",
           transcript: [
-            "Di Kasir, ketuk Tutup hari lalu Sisa minuman jadi. Isi sisa di wadah per menu. Dalam contoh ini Americano tersisa 3 porsi dan kopi susu habis.",
+            "Di Kasir, ketuk Tutup hari lalu Rekonsiliasi stok. Isi sisa di wadah per menu. Dalam contoh ini Americano tersisa 3 porsi dan kopi susu habis.",
             "Hitung tunai fisik termasuk modal awal. Pada contoh ini, jumlahnya Rp66.000. Periksa laporan penyedia QRIS dan isi Rp24.000 sesuai pembayaran yang tercatat.",
             "Ketuk Simpan tutup hari dan periksa konfirmasi “Penutupan sudah tercatat”.",
           ],
         },
         steps: [
-          "Di Kasir atau Pengaturan, ketuk Tutup hari → Sisa minuman jadi. Isi Realisasi sesuai sisa di wadah untuk setiap menu, termasuk jika Stok sistem 0. Untuk wadah penuh, ketuk +1 batch. Isi 0 untuk menu yang habis.",
-          "Di Tunai & QRIS, isi uang di laci dan total pada laporan QRIS. Kalau modal awal belum tercatat, masukkan jumlah saat mulai jualan.",
-          "Ketuk Simpan tutup hari. Hasil tiap minuman, tunai, dan QRIS muncul bersama selisihnya.",
+          "Di Kasir atau Pengaturan, ketuk Tutup hari → Rekonsiliasi stok. Isi Realisasi sesuai sisa di wadah untuk setiap menu, termasuk jika Stok sistem 0. Untuk wadah penuh, ketuk +1 batch. Kalau habis, tekan Habis (0).",
+          "Ketuk Lanjut ke tunai & QRIS. Isi uang di laci termasuk modal dan total laporan QRIS sebelum biaya. Kalau modal awal belum tercatat, masukkan jumlah saat mulai jualan.",
+          "Periksa selisih dan tulis alasannya jika ada selisih kas. Ketuk Simpan tutup hari. Hasil hitung minuman tersimpan sebagai catatan. Koreksi jumlah batch dilakukan di Stok.",
         ],
       },
       recipe: {
@@ -225,6 +241,7 @@ export function guideForPage(view: string, tool?: CoachTool, supplies?: boolean)
     case "Pengaturan": return { feature: "pengaturan" };
     case "Harga jual": return { feature: "pengaturan", lesson: "price" };
     case "Hari Ini": return { feature: "pengaturan", lesson: "opening" };
+    case "Audit stok": return { feature: "pengaturan", lesson: "audit" };
     case "Tutup Hari": return { feature: "pengaturan", lesson: "close" };
     case "Resep": return { feature: "pengaturan", lesson: "recipe" };
     default: return null;

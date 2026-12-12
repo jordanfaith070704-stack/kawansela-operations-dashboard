@@ -95,7 +95,6 @@
 .countRow small { display: block; margin-top: 4px; color: var(--muted, #605a4f); font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
 .countInput { display: flex; align-items: center; gap: 7px; }
 .countInput > span { flex: none; font-size: 14px; color: var(--muted, #605a4f); }
-.moneyGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; }
 .reconciliationPreview { display: grid; gap: 10px; padding: 16px; border: 1px solid #b5c5ac; border-radius: 12px; background: #e8eee3; font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .reconciliationPreview strong { font-size: 16px; }
 .reconciliationPreview small { color: var(--muted, #605a4f); font-size: 14px; }
@@ -109,7 +108,6 @@
   .form { padding: 0 16px; }
   .formHeader { margin: 0 -16px; padding: 18px 16px 14px; }
   .formFooter { margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
-  .moneyGrid { grid-template-columns: 1fr; }
   .countRow { grid-template-columns: minmax(0, 1fr) 125px; gap: 10px; }
 }
 @media (max-width: 360px) { .countRow { grid-template-columns: 1fr; } .countInput { max-width: 190px; } }
@@ -142,25 +140,21 @@
 .fields details > summary { color: var(--green, #244d36); cursor: pointer; padding: 10px 0; }
 .fields details > label { margin-top: 8px; }
 
-.closeDrinks { display: grid; gap: 9px; padding: 12px; border: 1px solid #d1d5c7; border-radius: 12px; background: #f1f4e9; }
-.closeDrinks h4 { margin: 0; color: #244d36; }
-.fields label.closeDrinkRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, 28%); align-items: center; gap: 8px; }
-.closeDrinkRow small { display: block; font-size: 12px; font-weight: 500; }
-.closeDrinkRow small[data-variance="true"] { color: #8b331e; font-weight: 750; }
-.physicalCount { display: grid; gap: 4px; }
-.closePaymentHeading { margin: 0; color: #244d36; }
-.fields label.closeNoDrinks { display: flex; align-items: center; gap: 9px; }
-.closeNoDrinks input[type="checkbox"] { width: 20px; height: 20px; min-height: 20px; flex: none; }
-
-.closeChoices { display: grid; gap: 10px; }
-.closeChoice { position: relative; display: grid; gap: 4px; width: 100%; padding: 15px 40px 15px 16px; border: 1px solid #b6c9ad; border-radius: 14px; background: #e8eee3; color: #244d36; font: inherit; text-align: left; cursor: pointer; }
-.closeChoice + .closeChoice { background: #fff1dc; border-color: #ddbd93; color: #553519; }
-.closeChoice::after { content: ""; position: absolute; right: 18px; top: calc(50% - 5px); width: 8px; height: 8px; border-top: 2px solid currentColor; border-right: 2px solid currentColor; transform: rotate(45deg); }
-.closeChoice strong { font-size: 1.1rem; }
-.closeChoice span { font-size: .9rem; overflow-wrap: anywhere; }
-.closeChoice:focus-visible, .sectionLink:focus-visible { outline: 3px solid var(--green, #244d36); outline-offset: 2px; }
-.form [data-close-section] { scroll-margin-top: 88px; }
-.sectionLink { min-height: 44px; border: 0; background: none; color: var(--green, #244d36); cursor: pointer; font: inherit; font-weight: 700; text-decoration: underline; }
-
-.closeMenuItem + .closeMenuItem { border-top: 1px solid #d1d5c7; padding-top: 8px; }
-.addCountBatch { margin-top: 2px; min-height: 44px; padding: 3px 8px; background: transparent; color: #244d36; font: inherit; font-size: .875rem; font-weight: 700; cursor: pointer; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+.grid.singleAction .card[data-kind="production"] {
+  flex-direction: row; justify-content: center; align-items: center; gap: 10px;
+  min-height: 56px; padding: 10px 16px; color: var(--ink); background: var(--brand);
+  border-color: var(--ink); box-shadow: 0 2px 0 var(--ink);
+}
+.grid.singleAction .card[data-kind="production"]::before { content: "+"; font-size: 24px; }
+.batchField { display: grid; gap: 6px; }
+.batchField > div {
+  display: grid; grid-template-columns: 56px minmax(0,1fr) 56px;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff;
+}
+.batchField button { border: none; border-radius: 11px; font-size: 22px; font-weight: 700; color: var(--green); background: #e8eee2; }
+.batchField button:disabled { background: #f4f2eb; color: #77736a; }
+.form .batchField input {
+  text-align: center; font-weight: 700; font-size: 19px; min-height: 50px;
+  min-width: 0; padding: 6px 0; border: none; appearance: textfield;
+}
+.batchField input::-webkit-inner-spin-button { appearance: none; }

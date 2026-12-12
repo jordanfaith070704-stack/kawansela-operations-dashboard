@@ -38,7 +38,6 @@ type Inventory = {
 type Recipe = {
   id: string;
   name: string;
-  selling_price: number;
   active_version: number;
   recipe_versions: {
     id: string;
@@ -49,7 +48,7 @@ type Recipe = {
     note: string;
     recipe_version_lines: {
       quantity: number;
-      inventory_items: { name: string; unit: string; standard_unit_cost: number } | null;
+      inventory_items: { name: string; unit: string } | null;
     }[];
   }[];
 };
@@ -182,10 +181,11 @@ export function OperatorOperations({
   const loadedLocation = useRef("");
   const [cashDay, setCashDay] = useState<CashDaySummary | null>(null);
   const [showCashLedger, setShowCashLedger] = useState(false);
+  const [closeConflict, setCloseConflict] = useState("");
   const [closeError, setCloseError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [reload, setReload] = useState({ revision: 0, background: false });
+  const [reload, setReload] = useState({ revision: 0, manualRevision: 0, background: false });
   const reloadKey = reload.revision;
   const [localRecipeId, setLocalRecipeId] = useState<string | null>(null);
   const stockSection = navigation?.stockSection ?? localStockSection;
@@ -270,7 +270,9 @@ export function OperatorOperations({
           return;
         }
         const readRecipes = () => db.from("recipes")
-          .select("id,name,selling_price,active_version,recipe_versions(id,version,batch_ml,serving_ml,carry_days,note,recipe_version_lines(quantity,inventory_items(name,unit,standard_unit_cost)))")
+          .select(view === "Resep"
+            ? "id,name,active_version,recipe_versions(id,version,batch_ml,serving_ml,carry_days,note,recipe_version_lines(quantity,inventory_items(name,unit)))"
+            : "id,name,active_version,recipe_versions(id,version,batch_ml,serving_ml)")
           .order("name").abortSignal(controller.signal);
         if (view === "Resep") {
           const result = await readRecipes();
@@ -280,7 +282,7 @@ export function OperatorOperations({
           loadedLocation.current = scope;
           return;
         }
-        const readSupplies = view !== "Stok" || stockSection === "supplies";
+        const readSupplies = view === "Stok" && stockSection === "supplies";
         const emptyRows = { data: [], error: null };
         const [inventoryResult, recipeResult, batchResult, itemResult, countPlanResult, batchAuditResult, productionRecapResult] =
           await Promise.all([
@@ -365,7 +367,7 @@ export function OperatorOperations({
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (!document.hidden && !document.querySelector("dialog:modal")) {
-        setReload(current => ({ revision: current.revision + 1, background: true }));
+        setReload(current => ({ ...current, revision: current.revision + 1, background: true }));
       }
     }, 45_000);
     return () => window.clearInterval(interval);
@@ -440,7 +442,7 @@ export function OperatorOperations({
   }).sort((first, second) => Number(second.expired) - Number(first.expired));
   const expiredCount = preparedBatches.filter((batch) => batch.expired).length;
   const totalReadyBatches = drinkStock?.reduce((sum, stock) => sum + Number(stock.batch_count), 0);
-  const refresh = () => setReload(current => ({ revision: current.revision + 1, background: false }));
+  const refresh = () => setReload(current => ({ revision: current.revision + 1, manualRevision: current.manualRevision + 1, background: false }));
   const productionAction = recipeVersions.length > 0 ? (
     <OperatorActions
       locationId={locationId}
@@ -454,7 +456,7 @@ export function OperatorOperations({
     <p className={styles.homeSecondaryNote} role="status">Hubungi Master untuk mengaktifkan resep sebelum mencatat produksi.</p>
   ) : null;
   const productionStock = view === "Stok" ? (
-    <LiveDrinkStock locationId={locationId} revision={reloadKey}>{productionAction}</LiveDrinkStock>
+    <LiveDrinkStock locationId={locationId} revision={reload.manualRevision}>{productionAction}</LiveDrinkStock>
   ) : (
     <OperatorDrinkStock stock={drinkStock} unavailable={drinkStockError}>{productionAction}</OperatorDrinkStock>
   );
@@ -579,12 +581,14 @@ export function OperatorOperations({
         {recipesButton}
       </div>
     );
+  const auditClosed = Boolean(countPlan?.reconciliation?.closed_at);
+  const auditNotice = auditClosed ? <p role="status">Hari ini sudah ditutup. Lakukan hitung fisik berikutnya sebelum Tutup Hari.</p> : null;
   if (view === "Stok" && navigation?.stockAudit) {
     return <section className={styles.panel} aria-label="Audit stok mingguan">
       <p>Hitung stok bahan dan kemasan yang ada, lalu periksa selisih dengan catatan sistem.</p>
       {loading ? <p role="status">Memuat daftar audit…</p> : !countPlan ? (
         <button type="button" className={styles.taskButton} onClick={refresh}>Coba muat daftar audit lagi</button>
-      ) : <OperatorActions locationId={locationId} recipeVersions={recipeVersions}
+      ) : auditNotice ?? <OperatorActions locationId={locationId} recipeVersions={recipeVersions}
         countPlan={countPlan} countItems={countItems} visibleKinds={["count"]}
         defaultCountMode="full" onCommitted={refresh} />}
     </section>;
@@ -706,13 +710,14 @@ export function OperatorOperations({
               <div className={styles.homeDetailsBody}>
                 {loading && !countPlan ? <p role="status">Memuat pemeriksaan stok…</p> : (
                   <>
+                    {auditNotice}
                     {!countPlan && <div className={styles.stockStatus} role="status">
                       <span>Daftar hitung fisik belum bisa dimuat.</span>
                       <button type="button" className={styles.taskButton} onClick={retryStock}>Coba lagi</button>
                     </div>}
                     <OperatorActions locationId={locationId} recipeVersions={recipeVersions} countItems={countItems}
                       countPlan={countPlan} preparedBatches={preparedBatches}
-                      visibleKinds={[...(countPlan ? ["count" as const] : []),
+                      visibleKinds={[...(countPlan && !auditClosed ? ["count" as const] : []),
                         ...((!stockIssues.supplies && countItems.length) || (!batchesError && preparedBatches.length) ? ["waste" as const] : [])]}
                       onCommitted={refresh} />
                   </>
@@ -739,7 +744,7 @@ export function OperatorOperations({
       <section className={styles.recipeSection}><div><span>02 · KERJAKAN</span><h3>Urutan produksi</h3></div><ol className={styles.workSteps}><li>Siapkan wadah produksi bersih.</li><li>Ukur bahan mengikuti daftar di atas.</li><li>Campurkan sesuai standar produk.</li><li>Buka menu <strong>Produksi</strong> untuk mencatat batch yang dibuat.</li></ol></section>
       <footer className={styles.recipeCallout}>Operator hanya menjalankan resep ini. Perubahan nama, bahan, atau versi dilakukan oleh Master.</footer>
     </article></div>;
-    return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk gerobakmu.</div>:null}</article></div>;
+    return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk dapurmu.</div>:null}</article></div>;
   }
   const savedCashDay = cashDay?.day_id && cashDay.opening_cash !== null ? {
     businessDate: cashDay.business_date,
@@ -758,10 +763,14 @@ export function OperatorOperations({
   const closeDate = drinkClosePlan && new Date(drinkClosePlan.business_date + "T12:00:00Z")
     .toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "UTC" });
   return (
-    <div className={styles.wrap}>
+    <div className={`${styles.wrap} ${styles.closePage}`}>
       {closeDate && <time dateTime={drinkClosePlan?.business_date}>{closeDate}</time>}
-      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Hasil stok minuman dan kas tersimpan di bawah.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : null}
-      {!closeBlockedReason && drinkClosePlan ? <OperatorActions
+      {closeConflict && !loading && !closeError && <div className={styles.warning} role="alert">{closeConflict}</div>}
+      {closeStatus.closed && !reviewRequired ? <article className={styles.panel} role="status"><h3>Penutupan sudah tercatat.</h3><p>Hasil stok dan kas tersimpan. Jumlah batch tetap sama.</p></article> : closeBlockedReason ? <div className={styles.warning} role="status"><strong>{loading ? "Memuat…" : "Langkah berikutnya"}</strong><p>{closeBlockedReason}</p>{!loading && closeError ? <button type="button" className={styles.taskButton} onClick={refresh}>Muat ulang</button> : null}</div> : null}
+      {/* Keep the drink draft mounted during a cash refresh. A different date,
+          location or stock snapshot remounts the keyed form in OperatorActions. */}
+      {drinkClosePlan && !closeError && !closeStatus.closed && !closeStatus.invalidated && !todayPayments.otherCount ?
+        <div hidden={loading}><OperatorActions
         locationId={locationId}
         recipeVersions={[]}
         drinkClosePlan={drinkClosePlan}
@@ -769,29 +778,32 @@ export function OperatorOperations({
         expectedQrisSales={todayPayments.qris}
         cashDay={savedCashDay}
         visibleKinds={["close"]}
-        onCommitted={refresh}
-      /> : null}
+        onCloseConflict={message => { setCloseConflict(message); setLoading(true); refresh(); }}
+        onCommitted={() => { setCloseConflict(""); setDrinkClosePlan(null); setLoading(true); refresh(); }}
+      /></div> : null}
       {drinkClosePlan?.closed && <article className={styles.panel} aria-label="Sisa minuman jadi">
-        <h3>Sisa minuman jadi</h3>
+        <h3>Rekonsiliasi stok</h3>
         {drinkClosePlan.recorded ? drinkClosePlan.drinks.length ? drinkClosePlan.drinks.map(drink => (
           <div className={styles.row} key={drink.recipe_id}>
             <div><strong>{drink.name}</strong><small>Stok sistem: {quantity.format(drink.expected_cups)} porsi</small></div>
             <div className={styles.quantity}><strong>Realisasi: {quantity.format(drink.actual_cups!)} porsi</strong>
-              <small>{drink.variance_cups ? `Selisih ${drink.variance_cups > 0 ? "+" : ""}${quantity.format(drink.variance_cups)} porsi` : "Sesuai"}</small>
+              <small className={drink.variance_cups ? styles.difference : styles.matched}>{drink.variance_cups ? `Selisih ${drink.variance_cups > 0 ? "+" : ""}${quantity.format(drink.variance_cups)} porsi` : "Sesuai"}</small>
             </div>
           </div>)) : <p>Tidak ada sisa minuman saat diperiksa.</p> : <p>Sisa minuman belum dicatat pada penutupan lama ini.</p>}
       </article>}
       {drinkClosePlan?.closed && <article className={styles.panel} aria-label="Rekonsiliasi kas">
-        <h3>Tunai &amp; QRIS</h3>
+        <h3>Rekonsiliasi kas</h3>
         {[
           { name: "Tunai", expected: closeStatus.expectedCash, actual: closeStatus.actualCash, variance: closeStatus.cashVariance },
           { name: "QRIS", expected: closeStatus.expectedQris, actual: closeStatus.actualQris, variance: closeStatus.qrisVariance },
         ].map(payment => (
           <div key={payment.name} className={styles.row}>
             <div><strong>{payment.name}</strong><small>Seharusnya {rupiah.format(payment.expected)}</small>
-              <small>Aktual {payment.actual === null ? "belum diisi" : rupiah.format(payment.actual)}</small></div>
-            <div className={styles.quantity}><strong>{payment.variance === null || reviewRequired ? "—" : rupiah.format(payment.variance)}</strong>
-              <small>{closeStatus.invalidated ? "Perlu ditinjau ulang" : `Selisih ${payment.name === "Tunai" ? "tunai" : "QRIS"}`}</small></div>
+              <small>Realisasi {payment.actual === null ? "belum diisi" : rupiah.format(payment.actual)}</small></div>
+            <div className={styles.quantity}><strong className={payment.variance ? styles.difference : styles.matched}>
+                {payment.variance === null || reviewRequired ? "—" : !payment.variance ? "Sesuai" : (payment.variance > 0 ? "+" : "") + rupiah.format(payment.variance)}
+              </strong>
+              {closeStatus.invalidated ? <small>Perlu ditinjau ulang</small> : Boolean(payment.variance) && <small>Selisih</small>}</div>
           </div>
         ))}
       </article>}

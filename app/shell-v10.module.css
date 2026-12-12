@@ -205,3 +205,9 @@
   .operatorShell .pageBar[data-coach-tool="hpp"] { column-gap: 4px; }
   .operatorShell .pageBar[data-coach-tool="hpp"] .operatorBack { gap: 6px; padding-inline: 8px; }
 }
+
+.operatorShell .pageBar:has(.operatorBack) { align-items: flex-start; }
+@media (max-width: 385px) {
+  .operatorShell .pageBar:has(.operatorBack) { gap: 6px; }
+  .operatorBack { font-size: 14px; padding: 8px; }
+}

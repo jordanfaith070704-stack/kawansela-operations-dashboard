@@ -1,7 +1,7 @@
 .wrap { display:grid; gap:14px; }
 .heading,.panel,.metrics article { background:#fff; border:1px solid #e3e3df; border-radius:12px; }
 .heading { padding:18px; }
-.back { border:0; background:transparent; padding:0; color:#555; font:700 12px Inter,ui-sans-serif,system-ui,sans-serif; cursor:pointer; }
+.back { border:1px solid var(--line); background:var(--paper); min-height:44px; border-radius:10px; padding:7px 12px; color:var(--green); font:700 14px/1.25 Arial,sans-serif; text-align:left; cursor:pointer; }
 .back:hover { color:#111; }
 .titleRow { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; margin-top:18px; }
 .titleRow span:first-child,.sectionLabel { display:block; font-size:10px; letter-spacing:.12em; font-weight:800; color:#70706b; }
@@ -81,10 +81,24 @@
 .metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
 @media(max-width:650px){.metrics {grid-template-columns:1fr;} .cartActions button {flex:1 1 42%;}}
 .historyLink { min-height:44px; border:0; background:transparent; color:#355635; font-weight:700; padding:4px 0; cursor:pointer; text-decoration:underline; text-underline-offset:.18em; }
-.reviewRow { margin-bottom:16px; }
+.reviewRow { margin-bottom:16px; container-type:inline-size; font-variant-numeric:tabular-nums; }
+.reviewRow + .reviewRow { border-top:1px solid var(--line); }
 .reviewRow h4 { margin:0; padding-top:10px; }
 .reviewRow table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
 .reviewRow th,.reviewRow td { text-align:right; padding:7px 2px; border-bottom:1px solid #e0dfda; overflow-wrap:anywhere; }
 .reviewRow th:first-child { text-align:left; }
 .reviewRow p { font-size:13px; overflow-wrap:anywhere; }
 .srOnly { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%); }
+
+.reviewFilters { display: flex; gap: 6px; margin-top: 12px; }
+.reviewFilters button, .drinkToggle { font-weight: 700; font-size: 14px; border-radius: 10px; min-height: 44px; padding: 7px 10px; border: 1px solid var(--line); background: var(--paper); color: var(--green); }
+.reviewFilters button[aria-pressed="true"] { background: var(--green); color: #fff; }
+.drinkToggle { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; width: 100%; background: #e8eee2; border-color: #b7c9af; }
+.drinkDifference { font-weight: 750; color: var(--red); }
+.reviewRow caption { text-align: left; color: var(--green); font-weight: 700; padding: 12px 0 0; }
+.reviewRow table th:first-child { width: 28%; }
+@container (max-width: 295px) {
+  .reviewRow table { font-size: 12px; }
+  .reviewRow th, .reviewRow td { padding-inline: 1px; }
+  .reviewRow table thead th:nth-child(3):not(:last-child) { width: 28%; }
+}

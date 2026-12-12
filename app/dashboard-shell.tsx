@@ -93,7 +93,7 @@ export function DashboardShell({
     : route.stockAudit ? "Audit stok mingguan"
     : active === "Penjualan" ? "Laporan penjualan"
     : route.masterCatalog === "items" ? "Bahan & kemasan" : active;
-  const help = !isMaster && locationId ? guideForPage(active, route.coachTool, stockSection === "supplies") : null;
+  const help = !isMaster && locationId ? guideForPage(route.stockAudit ? "Audit stok" : active, route.coachTool, stockSection === "supplies") : null;
   const backLabel = parent && !(active === "Harga jual" && editingPrice) ? backDestination(parent) : null;
 
   const navigate = useCallback((view: string) => {
@@ -206,6 +206,8 @@ export function DashboardShell({
               operatorId={operatorId}
               timeZone={locationTimeZone}
               active={active === "Kasir"}
+              onOpenProduction={() => openStockAction("production")}
+              onReviewClose={() => openChild("Tutup Hari")}
               onOpenPackaging={() => openChild("Stok", { stockSection: "supplies" })}
             />
           </div>
@@ -250,7 +252,7 @@ export function DashboardShell({
         ) : !isMaster && active === "Hari Ini" && locationId ? (
           <OperatorHome locationId={locationId} onNavigate={openChild} />
         ) : !isMaster && active === "Penjualan" && locationId ? (
-          <SalesView locationId={locationId} />
+          <SalesView locationId={locationId} timeZone={locationTimeZone} />
         ) : !isMaster && active === "Coach" && locationId ? (
           <OperatorBusinessReport key={locationId} locationId={locationId} tool={route.coachTool}
             onOpenTool={coachTool => openChild("Coach", { coachTool })} onDailyClose={() => openChild("Tutup Hari")}

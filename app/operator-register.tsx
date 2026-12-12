@@ -47,6 +47,9 @@ type Props = {
   availablePackaging?: number | null;
   onReload?: () => void;
   onOpenPackaging?: () => void;
+  onOpenProduction?: () => void;
+  onReviewClose?: () => void;
+  closed?: boolean;
   pendingStorageKey?: string;
   timeZone?: string;
   onSubmit: (sale: RegisterSale) => Promise<RegisterResult>;
@@ -225,7 +228,7 @@ function productLimit(item: RegisterMenuItem | undefined) {
 
 export function OperatorRegister({
   menu, today, error, stockNotice, availablePackaging, onReload, onOpenPackaging,
-  pendingStorageKey, timeZone, onSubmit, onSubmitOrder,
+  pendingStorageKey, timeZone, onSubmit, onSubmitOrder, closed = false, onOpenProduction, onReviewClose,
 }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -272,6 +275,20 @@ export function OperatorRegister({
   const catalog = useMemo(() => new Map(menu?.map((item) => [item.id, item])), [menu]);
   const packagingLimit = availablePackaging === undefined ? maxProducts * maxLineQuantity : availablePackaging ?? 0;
   const count = totalCups(cart);
+  const reserved = new Map(cart.map(line => [line.productId, line.quantity]));
+  const prepared = menu && availablePackaging !== null
+    ? menu.reduce((sum, item) => sum + (item.drinkCups ?? item.availableCups ?? 0), 0) : null;
+  // A pending receipt may already have deducted stock on the server.
+  // Only reserve cups for a draft the operator can still edit.
+  const editing = count > 0 && !closed && !pending && !retry;
+  function addable(item: RegisterMenuItem) {
+    const quantity = reserved.get(item.id) ?? 0;
+    if (!quantity && cart.length >= maxProducts) return 0;
+    return Math.max(0, Math.min(productLimit(item) - quantity, packagingLimit - count));
+  }
+  const sellable = prepared === null || !menu ? null : editing
+    ? Math.max(0, Math.min(menu.reduce((sum, item) => sum + addable(item), 0), packagingLimit - count))
+    : Math.min(prepared, packagingLimit);
   const price = totalPrice(cart);
   const retryTime = retry?.kind === "order" && typeof retry.startedAt === "number" ? new Date(retry.startedAt) : null;
   const priorDay = retryTime && Number.isFinite(retryTime.getTime()) && clock.date.format(retryTime) !== clock.date.format(now)
@@ -283,7 +300,7 @@ export function OperatorRegister({
     const current = catalog.get(line.productId);
     return current && current.price !== line.expectedUnitPrice;
   });
-  const canPay = count > 0 && !packagingShort && !stockShort && !priceChanged;
+  const canPay = !closed && count > 0 && !packagingShort && !stockShort && !priceChanged;
   const preview = cart.map((line) => `${number.format(line.quantity)} ${line.name}`).join(" · ");
 
   function updateCart(lines: CartLine[]) {
@@ -294,7 +311,7 @@ export function OperatorRegister({
   }
 
   function canAddItem(item: RegisterMenuItem | undefined, lines: CartLine[]) {
-    if (!item || totalCups(lines) >= packagingLimit) return false;
+    if (closed || !item || totalCups(lines) >= packagingLimit) return false;
     const current = lines.find((line) => line.productId === item.id);
     return (current || lines.length < maxProducts) && (current?.quantity ?? 0) < productLimit(item);
   }
@@ -334,7 +351,7 @@ export function OperatorRegister({
     if (!attempt) {
       const items = cartRef.current;
       if (
-        !payment || !items.length || totalCups(items) > packagingLimit ||
+        closed || !payment || !items.length || totalCups(items) > packagingLimit ||
         items.some((line) => {
           const item = catalog.get(line.productId);
           return line.quantity > productLimit(item) || item?.price !== line.expectedUnitPrice;
@@ -400,10 +417,24 @@ export function OperatorRegister({
         <time dateTime={clock.date.format(now)} suppressHydrationWarning>
           {clock.label.format(now)} · {clock.zoneLabel}
         </time>
-        {today ? (
-          <span><strong>{number.format(today.cups)} gelas terjual</strong> · {currency.format(today.revenue)}</span>
-        ) : null}
+        <div className={styles.recap}>
+          <span>{closed ? "Status kasir" : editing ? "Bisa ditambah" : "Siap dijual"}<strong>{closed ? "Sudah tutup" : sellable === null ? "—" : `${number.format(sellable)} gelas`}</strong></span>
+          <span>Terjual<strong>{today ? `${number.format(today.cups)} gelas` : "—"}</strong></span>
+          <span>Omzet<strong>{today ? currency.format(today.revenue) : "—"}</strong></span>
+        </div>
+        {closed && onReviewClose && (
+          <button className={styles.reviewClose} type="button" onClick={onReviewClose}>
+            Lihat hasil rekonsiliasi <span aria-hidden="true">→</span>
+          </button>
+        )}
       </div>
+
+      {!closed && prepared === 0 && Boolean(menu?.length) && onOpenProduction ? (
+        <div className={`${styles.notice} ${styles.noDrinks}`}>
+          <span>Minuman jadi habis.</span>
+          <button type="button" onClick={onOpenProduction}>Buat batch</button>
+        </div>
+      ) : null}
 
       {feedback?.kind === "success" ? (
         <p className={styles.success} role="status" ref={feedbackRef}>{feedback.text}</p>
@@ -416,7 +447,7 @@ export function OperatorRegister({
         </div>
       ) : null}
 
-      {stockNotice ? (
+      {!closed && stockNotice ? (
         <div className={`${styles.notice} ${styles.stockNotice}`}>
           <p role="status">{stockNotice}</p>
           {onOpenPackaging ? <button type="button" onClick={onOpenPackaging}>Cek kemasan</button> : null}
@@ -428,7 +459,18 @@ export function OperatorRegister({
           {menu.map((item) => {
             const isAmericano = item.name.normalize("NFKC").trim().toLocaleLowerCase("id-ID") === "americano";
             const portions = item.drinkCups === undefined ? item.availableCups : item.drinkCups;
-            const ordered = cart.find((line) => line.productId === item.id)?.quantity ?? 0;
+            const ordered = editing ? reserved.get(item.id) ?? 0 : 0;
+            const remaining = portions === null || prepared === null ? null : Math.max(0, portions - ordered);
+            const allowed = remaining === null ? null : editing ? addable(item) : Math.min(remaining, packagingLimit);
+            const atLimit = ordered >= maxLineQuantity || (!ordered && cart.length >= maxProducts);
+            function stockLabel() {
+              if (remaining === null || allowed === null) return error ? "Stok belum dimuat" : "Memeriksa stok…";
+              if (closed || locked) return `${number.format(remaining)} porsi di dapur`;
+              if (!remaining) return ordered ? "Semua dipesan" : "Habis";
+              if (atLimit) return "Batas pesanan";
+              if (!allowed) return packagingLimit === 0 ? "Kemasan habis" : "Kemasan terpakai";
+              return <><strong>{number.format(allowed)}</strong> {editing ? "bisa ditambah" : "bisa dijual"}</>;
+            }
             return (
               <li key={item.id}>
                 <button
@@ -445,10 +487,12 @@ export function OperatorRegister({
                   {isAmericano ? (
                     <Image src="/menu/americano.webp" alt="" width={56} height={56} className={styles.menuPhoto} />
                   ) : null}
-                  <span className={styles.menuStock} data-available={Boolean(portions)}>
-                    <span>{portions === null ? "Stok belum dimuat" : (
-                      <><strong>{number.format(portions)}</strong> porsi tersedia</>
-                    )}</span>
+                  <span className={styles.menuStock} data-available={!closed && !locked && Boolean(allowed)}>
+                    <span>
+                      {stockLabel()}
+                      {!closed && !locked && remaining !== null && allowed !== null && remaining > allowed &&
+                        <small className={styles.portions}>{number.format(remaining)} porsi di dapur</small>}
+                    </span>
                     {ordered > 0 ? (
                       <span className={styles.menuOrdered} aria-label={`${number.format(ordered)} di pesanan`}>
                         {number.format(ordered)}
@@ -510,14 +554,14 @@ export function OperatorRegister({
             <p className={styles.notice} role="alert" ref={feedbackRef}>{feedback.text}</p>
           ) : null}
 
-          {!locked && priceChanged ? (
+          {editing && priceChanged ? (
             <div className={styles.notice} role="status">
               <p>Harga menu berubah. Perbarui harga dan cek total sebelum mencatat.</p>
               <button type="button" onClick={acceptCurrentPrices}>Pakai harga terbaru</button>
             </div>
           ) : null}
 
-          {!locked && (packagingShort || stockShort) ? (
+          {editing && prepared !== null && (packagingShort || stockShort) ? (
             <p className={styles.hint}>{packagingShort
               ? "Gelas atau tutup tidak cukup. Sesuaikan jumlah di rincian pesanan."
               : "Stok minuman tidak cukup. Sesuaikan jumlah di rincian pesanan."}</p>
@@ -531,6 +575,11 @@ export function OperatorRegister({
             <button type="button" className={styles.payCash} disabled={pending} onClick={() => void savePayment()}>
               {pending ? "Menyimpan…" : "Coba simpan lagi"}
             </button>
+          ) : closed ? (
+            <div className={styles.notice} role="status">
+              <p>Kasir sudah tutup. Cek struk di Laporan sebelum mengosongkan pesanan.</p>
+              <button type="button" onClick={() => updateCart([])}>Kosongkan pesanan</button>
+            </div>
           ) : (
             <>
               <div className={styles.paymentActions}>

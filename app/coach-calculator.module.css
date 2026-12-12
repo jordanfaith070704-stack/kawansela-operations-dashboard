@@ -82,6 +82,20 @@
   text-align: left;
   color: inherit;
 }
+.lineHeader > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lineHeader > span:last-child {
+  flex-shrink: 0;
+  max-width: 48%;
+  text-align: right;
+}
+.lineFields input:focus,
+.priceSlider input[type="text"]:focus {
+  outline: 2px solid var(--green, #244d36);
+  outline-offset: 2px;
+}
 .lineHeader small {
   display: block;
   color: var(--muted, #5e5c53);
@@ -120,6 +134,7 @@
   padding-left: 0;
 }
 .save {
+  width: 100%;
   border: 1px solid var(--ink, #172016);
   background: var(--brand, #ff7024);
   color: #141710;

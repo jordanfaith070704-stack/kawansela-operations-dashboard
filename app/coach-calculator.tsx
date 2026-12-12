@@ -33,12 +33,29 @@ const format = (v: number | null) => (v === null ? "—" : rupiah.format(v));
 const quantity = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 const units: Unit[] = ["L", "ml", "kg", "g", "pcs"];
 
+function hasPlanFields(plan: Plan | undefined) {
+  return typeof plan?.name === "string" && Array.isArray(plan.lines) &&
+    plan.lines.every(line => typeof line?.name === "string" && units.includes(line.unit)) &&
+    (plan.expenseItems === undefined || (Array.isArray(plan.expenseItems) &&
+      plan.expenseItems.every(item => typeof item?.name === "string" && typeof item.amount === "string")));
+}
+
+function hasCalculatorFields(data: CoachData | null) {
+  return !!data && Array.isArray(data.items) && Array.isArray(data.menus) && Array.isArray(data.saved) &&
+    data.items.every(item => typeof item?.name === "string" && typeof item.unit === "string") &&
+    data.menus.every(menu => typeof menu?.name === "string" && Array.isArray(menu.lines) &&
+      menu.lines.every(line => line?.itemId && Number.isFinite(line.used))) &&
+    data.saved.every(entry => hasPlanFields(entry?.plan));
+}
+
 function NumberField({
+  name,
   label,
   value,
   onChange,
   example,
 }: {
+  name: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -49,6 +66,7 @@ function NumberField({
     <label>
       {label}
       <input
+        name={name}
         type="text"
         inputMode={currency ? "numeric" : "decimal"}
         value={value}
@@ -111,6 +129,8 @@ function Editor({
   const lock = useRef(false);
   const [message, setMessage] = useState("");
   const [calculationMessage, setCalculationMessage] = useState("");
+  const fields = useRef<HTMLDivElement>(null);
+  const priceSlider = useRef<HTMLDivElement>(null);
   const [conflict, setConflict] = useState(false);
   const [add, setAdd] = useState(false);
   const [mode, setMode] = useState<"cost" | "target">("cost");
@@ -182,6 +202,37 @@ function Editor({
     setOpenLine(plan.lines.length);
     setAdd(false);
   }
+  function recalculate() {
+    const missing = plan.lines.findIndex(line => lineCost(line) === null);
+    if (missing >= 0) {
+      const line = plan.lines[missing];
+      const [field, prompt] = !line.name.trim() ? ["name", "Isi nama bahan atau kemasan."] :
+        !inputNumber(line.pack) ? ["pack", "Isi jumlah dalam satu kemasan."] :
+        inputNumber(line.price) === null ? ["price", "Isi harga satu kemasan."] :
+        ["used", "Isi takaran per gelas."];
+      setCalculationMessage(prompt);
+      setOpenLine(missing);
+      requestAnimationFrame(() => {
+        const input = fields.current?.querySelector<HTMLInputElement>(`input[name="${field}"]`);
+        input?.focus({ preventScroll: true });
+        input?.scrollIntoView({ block: "center" });
+      });
+      return;
+    }
+    if (totals.hpp === null) {
+      setAdd(true);
+      setCalculationMessage("Tambahkan bahan atau kemasan untuk menghitung HPP.");
+      return;
+    }
+    if (priceValue === null) {
+      setCalculationMessage(`HPP ${format(totals.hpp)} per gelas. Isi harga jual untuk melihat margin.`);
+      const input = priceSlider.current?.querySelector<HTMLInputElement>('input[name="sellingPrice"]');
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center" });
+      return;
+    }
+    setCalculationMessage(`Harga jual ${format(priceValue)} · HPP ${format(totals.hpp)} · Margin ${format(totals.margin)} per gelas.`);
+  }
   async function save() {
     if (lock.current || !canSave) return;
     lock.current = true;
@@ -196,7 +247,7 @@ function Editor({
         : db.rpc("save_kawan_coach", { ...scope, p_plan: plan });
       const { data: result, error } = await request.abortSignal(AbortSignal.timeout(20000));
       const version = targetOnly ? result?.revision : result;
-      if (error || typeof version !== "number" || (targetOnly && !Array.isArray(result?.plan?.lines))) {
+      if (error || typeof version !== "number" || (targetOnly && !hasPlanFields(result?.plan))) {
         if (error?.message.includes("simulation changed")) {
           setConflict(true);
           setMessage(
@@ -288,8 +339,9 @@ function Editor({
               HPP.
             </p>
           )}
-          <div className={styles.priceSlider}>
+          <div className={styles.priceSlider} ref={priceSlider}>
             <NumberField
+              name="sellingPrice"
               label="Harga jual per gelas (Rp)"
               value={plan.price}
               example="12000"
@@ -349,10 +401,11 @@ function Editor({
                   </span>
                 </button>
                 {openLine === i && (
-                  <div className={styles.lineFields}>
+                  <div className={styles.lineFields} ref={fields}>
                     <label>
                       Nama bahan atau kemasan
                       <input
+                        name="name"
                         maxLength={80}
                         value={line.name}
                         placeholder="Mis. Susu"
@@ -361,6 +414,7 @@ function Editor({
                     </label>
                     <div className={styles.pair}>
                       <NumberField
+                        name="pack"
                         label="Isi satu kemasan"
                         value={line.pack}
                         example="1"
@@ -399,12 +453,14 @@ function Editor({
                     </div>
                     <div className={styles.pair}>
                       <NumberField
+                        name="price"
                         label="Harga satu kemasan (Rp)"
                         value={line.price}
                         example="20000"
                         onChange={(price) => editLine(i, { price })}
                       />
                       <NumberField
+                        name="used"
                         label={`Pakai per gelas (${baseUnit(line.unit)})`}
                         value={line.used}
                         example="100"
@@ -466,12 +522,7 @@ function Editor({
               onChange={(e) => update({ ...plan, name: e.target.value })}
             />
           </label>
-          <button type="button" className={styles.recalculate} onClick={() => {
-            const result = calculatePlan(plan);
-            setCalculationMessage(result.hpp === null
-              ? "Lengkapi harga dan takaran bahan untuk menghitung HPP."
-              : `HPP dihitung ulang. ${format(result.hpp)} per gelas.`);
-          }}>Kalkulasi ulang</button>
+          <button type="button" className={styles.recalculate} onClick={recalculate}>Kalkulasi ulang</button>
           {calculationMessage && <p className={styles.calculationResult} role="status">{calculationMessage}</p>}
         </>
       )}
@@ -523,7 +574,7 @@ export function CoachCalculator({ locationId }: { locationId: string }) {
         const response = await createClient()
           .rpc("get_kawan_coach", { p_location_id: locationId })
           .abortSignal(controller.signal);
-        if (response.error || !response.data) throw Error();
+        if (response.error || !hasCalculatorFields(response.data)) throw Error();
         if (active) setData(response.data);
       } catch {
         if (active) setError(true);

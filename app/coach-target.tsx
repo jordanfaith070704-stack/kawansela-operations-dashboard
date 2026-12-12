@@ -115,8 +115,13 @@ export function CoachTarget({
         if (
           response.error ||
           !response.data ||
-          !Number.isInteger(response.data.days) ||
-          !Number.isFinite(response.data.cups)
+          !Number.isInteger(response.data.days) || response.data.days < 0 || response.data.days > 7 ||
+          !Number.isSafeInteger(response.data.cups) || response.data.cups < 0 ||
+          !Number.isFinite(response.data.revenue) ||
+          (response.data.cogs !== null && !Number.isFinite(response.data.cogs)) ||
+          !Number.isFinite(Date.parse(response.data.start + "T00:00:00Z")) ||
+          !Number.isFinite(Date.parse(response.data.end + "T00:00:00Z")) ||
+          response.data.start > response.data.end
         )
           throw Error();
         if (active) setHistory(response.data);
@@ -165,6 +170,7 @@ export function CoachTarget({
   const single = mixTotals([{ cups: 1, price: recipe.price, hpp: recipe.hpp }]);
   const actual = averageProjection(history ?? empty, plan);
   const hasMix = (mix.cups ?? 0) > 0;
+  const waitingForSales = selected === "actual" && !history && !failed;
   const useHistory = selected === "actual" && actual.margin !== null;
   const useMix = selected === "mix" && hasMix;
   const fromMenu = averageProjection(useMix ? mix : { ...single, days: 0 }, plan);
@@ -176,12 +182,15 @@ export function CoachTarget({
   const forecast = manual ? projectionForMargin(margin, null, plan) : computed;
   const source = manual ? (example ? "Contoh" : "Estimasi sendiri") :
     useHistory ? "Rata-rata Kasir" : useMix ? "Campuran menu" : "Simulasi " + recipe.name;
+  const basisHint = selected === "actual" && !useHistory
+    ? failed ? "Data Kasir belum tersedia" : history?.cups ? "HPP Kasir belum lengkap" : "Belum ada penjualan dalam 7 hari"
+    : selected === "mix" && !hasMix ? "Jumlah gelas belum diisi" : null;
   const goal = inputNumber(plan.goal);
   const expenses = inputNumber(plan.expenses);
   const validDays = /^([1-9]|[12]\d|3[01])$/.test(plan.days);
   const missingGoal = !goal || !validDays;
   const issue = missingGoal ? "Isi target dan hari jualan" : expenses === null ? "Lengkapi biaya bulanan" :
-    margin !== null && margin <= 0 ? "Belum ada untung per gelas" : "Lengkapi untung per gelas";
+    margin !== null && margin <= 0 ? "Margin per gelas belum positif" : "Lengkapi margin per gelas";
   const incompleteExpense = expenses === null
     ? expenseRows(plan).find(row => !row.name.trim() || inputNumber(row.amount) === null)
     : undefined;
@@ -191,7 +200,19 @@ export function CoachTarget({
   const [section, setSection] = useState<"goal" | "basis" | "expenses" | null>(null);
   const reveal = (key: "goal" | "basis" | "expenses") => {
     setSection(key);
-    requestAnimationFrame(() => document.getElementById(group + key)?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      const fields = document.getElementById(group + key + "-body")?.querySelectorAll("input");
+      let field: HTMLElement | undefined;
+      if (key === "goal") field = fields?.[goal ? 1 : 0];
+      if (key === "expenses" && incompleteExpense) {
+        const index = expenseRows(plan).findIndex(row => row.id === incompleteExpense.id);
+        field = fields?.[index * 2 + (incompleteExpense.name.trim() ? 1 : 0)];
+      }
+      if (key === "basis" && manual) field = fields?.[fields.length - 1];
+      const element = field ?? document.getElementById(group + key);
+      element?.focus({ preventScroll: true });
+      element?.scrollIntoView({ block: "center" });
+    });
   };
   const toggle = (key: "goal" | "basis" | "expenses") => setSection(current => current === key ? null : key);
   const summary = (key: "goal" | "basis" | "expenses", title: string, hint: string) => (
@@ -205,14 +226,27 @@ export function CoachTarget({
   return <section className={styles.target} aria-label="Target penjualan semua menu">
     <div className={styles.hero} aria-live="polite" aria-atomic="true">
       <p className={styles.heroTop}>Untuk bersih <b>{asMoney(goal)}</b> per bulan</p>
-      {forecast.daily !== null ? <>
+      {waitingForSales ? <p className={styles.heroMonth}>Memuat rata-rata Kasir…</p> :
+        forecast.daily !== null ? <>
         <p className={styles.heroAmount}><strong className={styles.heroNumber}>{quantity.format(forecast.daily)}</strong>{" "}
           <span className={styles.heroUnit}>gelas per hari</span></p>
         <p className={styles.heroMonth}>{quantity.format(forecast.monthly!)} gelas per bulan · {plan.days} hari jualan</p>
       </> : <p className={styles.heroMonth}><b>{issue}</b></p>}
-      <p className={styles.heroBasis}>{source}{margin !== null && <> · Untung {asMoney(margin)}/gelas</>}</p>
+      {!waitingForSales && <>
+        <p className={styles.heroBasis}>
+          {source}{useHistory && <> · {quantity.format(history!.cups!)} gelas dalam 7 hari</>}
+          {basisHint && <> · {basisHint}</>}
+        </p>
+        <dl className={styles.perCup} aria-label="Per gelas">
+          {!manual && <>
+            <div><dt>Harga jual</dt><dd>{asMoney(computed.price)}</dd></div>
+            <div><dt>HPP</dt><dd>{asMoney(computed.hpp)}</dd></div>
+          </>}
+          <div><dt>{manual ? "Margin per gelas" : "Margin"}</dt><dd>{asMoney(margin)}</dd></div>
+        </dl>
+      </>}
     </div>
-    {forecast.daily === null &&
+    {!waitingForSales && forecast.daily === null &&
       <button className={styles.link} type="button" onClick={() => reveal(missingGoal ? "goal" : expenses === null ? "expenses" : "basis")}>{issue} →</button>}
     <div className={styles.settings}>
       <div className={styles.row}>
@@ -231,7 +265,7 @@ export function CoachTarget({
         </div></div>
       </div>
       <div className={styles.row}>
-        {summary("basis", "Dasar hitungan", source)}
+        {summary("basis", "Dasar hitungan", waitingForSales ? "Memuat data Kasir…" : source)}
         <div id={group + "basis-body"} hidden={section !== "basis"}><div className={styles.body}>
           <label>Hitung berdasarkan
             <select className={styles.basisSelect} value={selected}
@@ -244,7 +278,7 @@ export function CoachTarget({
               }}>
               <option value="actual">Otomatis dari Kasir</option>
               <option value="mix">Simulasi menu</option>
-              <option value="manual">Estimasi untung per gelas</option>
+              <option value="manual">Estimasi margin per gelas</option>
             </select>
           </label>
           {selected === "actual" && <p className={styles.note}>
@@ -266,16 +300,14 @@ export function CoachTarget({
                 }} />
             </label>)}</div>
           </>}
-          {manual && <><RupiahInput label="Perkiraan untung per gelas (Rp)" value={marginInput}
+          {!waitingForSales && manual && <><RupiahInput label="Perkiraan margin per gelas (Rp)" value={marginInput}
             onChange={targetMargin => onUpdate({ ...plan, targetBasis: "manual", targetMargin })} />
             <p className={styles.note}>{example ? "Rp5.000 adalah contoh. " : ""}Gunakan harga jual dikurangi biaya bahan dan kemasan satu gelas.</p></>}
-          {!manual && <div className={styles.detailsNumbers}>
-            <span>Harga jual per gelas <b>{asMoney(computed.price)}</b></span>
-            <span>HPP per gelas <b>{asMoney(computed.hpp)}</b></span>
+          {!waitingForSales && !manual && <div className={styles.detailsNumbers}>
             {forecast.daysNeeded !== null && <span>Dengan ritme {quantity.format(computed.pace!)} gelas/hari <b>{quantity.format(forecast.daysNeeded)} hari jualan</b></span>}
             {computed.dailyRevenue !== null && <span>Perkiraan omzet per hari <b>{asMoney(computed.dailyRevenue)}</b></span>}
           </div>}
-          {!manual && forecast.daily === null && !missingGoal && expenses !== null &&
+          {!waitingForSales && !manual && forecast.daily === null && !missingGoal && expenses !== null &&
             <button className={styles.link} type="button" onClick={onEditCosts}>Periksa biaya per gelas</button>}
         </div></div>
       </div>
@@ -290,7 +322,10 @@ export function CoachTarget({
       disabled={refreshing && selected === "actual" && !missingGoal && expenses !== null}
       onClick={() => {
         setRecalculated(true);
-        if (selected === "actual" && !missingGoal && expenses !== null) refreshHistory();
+        if (missingGoal) reveal("goal");
+        else if (expenses === null) reveal("expenses");
+        else if (selected === "actual") refreshHistory();
+        else if (forecast.daily === null) reveal("basis");
       }}>{refreshing && selected === "actual" && recalculated ? "Memuat data Kasir…" : "Kalkulasi ulang"}</button>
     {recalculated && <p className={calculatorStyles.calculationResult} role="status">
       {forecast.daily === null ? calculationIssue :

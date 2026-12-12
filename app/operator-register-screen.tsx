@@ -30,16 +30,17 @@ type Snapshot = {
   stockError: boolean;
   availablePackaging: number | null;
   packagingNotice: string | null;
+  closedDate: string | null;
   salesError: boolean;
 };
 
 const initialSnapshot: Snapshot = {
-  menu: null, today: null, catalogError: false, stockError: false, availablePackaging: null, packagingNotice: null, salesError: false,
+  menu: null, closedDate: null, today: null, catalogError: false, stockError: false, availablePackaging: null, packagingNotice: null, salesError: false,
 };
 
 const confirmedSaleErrors: Record<string, string> = {
-  "not authorized": "Akun ini belum bisa mencatat penjualan untuk gerobak tersebut.",
-  "location is not active": "Gerobak ini sudah tidak aktif.",
+  "not authorized": "Akun ini belum bisa mencatat penjualan di lokasi ini.",
+  "location is not active": "Lokasi ini sudah tidak aktif.",
   "invalid cashier order": "Periksa minuman, jumlah gelas, dan pembayaran.",
   "order request already used": "Nomor transaksi sudah digunakan. Periksa riwayat struk.",
   "invalid cashier sale": "Periksa minuman, jumlah gelas, dan pembayaran.",
@@ -57,13 +58,15 @@ export function OperatorRegisterScreen({
   operatorId,
   timeZone,
   active = true,
-  onOpenPackaging,
+  onOpenPackaging, onOpenProduction, onReviewClose,
 }: {
   locationId: string;
   operatorId?: string;
   timeZone?: string;
   active?: boolean;
   onOpenPackaging?: () => void;
+  onOpenProduction?: () => void;
+  onReviewClose?: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>(initialSnapshot);
   const readerRef = useRef<AbortController | null>(null);
@@ -73,12 +76,17 @@ export function OperatorRegisterScreen({
     readerRef.current?.abort();
     const reader = new AbortController();
     readerRef.current = reader;
+    if (replaceInFlight) {
+      // On return from Stok / Tutup Hari or after a sale, don't admit another
+      // order against the old stock while reading the new total.
+      setSnapshot(current => ({ ...current, availablePackaging: null, packagingNotice: null }));
+    }
     const timeout = window.setTimeout(() => reader.abort(), 12_000);
     try {
       const db = createClient();
       const readMenu = async () => {
         try {
-          const [catalog, stock, packaging] = await Promise.all([
+          const [catalog, stock, packaging, closedDate] = await Promise.all([
             db.rpc("get_operator_menu_catalog", { p_location_id: locationId })
               .abortSignal(reader.signal),
             db.rpc("get_operator_drink_stock", { p_location_id: locationId }).abortSignal(reader.signal),
@@ -87,40 +95,50 @@ export function OperatorRegisterScreen({
               .eq("location_id", locationId)
               .in("inventory_items.sku", packagingSkus)
               .abortSignal(reader.signal),
+            readClosed(),
           ]);
           if (readerRef.current !== reader) return;
 
           const products = (catalog.data ?? []) as CatalogRow[];
+          const catalogError = Boolean(catalog.error) || !Array.isArray(catalog.data) ||
+            products.some(item => !item?.id || typeof item.name !== "string" ||
+              item.selling_price == null || !Number.isFinite(Number(item.selling_price)) || Number(item.selling_price) < 0);
           const packagingBySku = new Map(
             ((packaging.data ?? []) as unknown as PackagingRow[]).map((row) => [
-              row.inventory_items?.sku, Math.max(0, Math.floor(Number(row.quantity))),
+              row.inventory_items?.sku, row.quantity == null ? NaN : Math.max(0, Math.floor(Number(row.quantity))),
             ]),
           );
           const cups = packagingBySku.get("CUP-12OZ") ?? 0;
           const lids = packagingBySku.get("LID-12OZ") ?? 0;
-          const availablePackaging = packaging.error ? null : Math.min(cups, lids);
+          const availablePackaging = packaging.error || !Array.isArray(packaging.data) ||
+            ![cups, lids].every(Number.isSafeInteger) ? null : Math.min(cups, lids);
           const stockByProduct = new Map(
             ((stock.data ?? []) as DrinkStockRow[]).map((row) => [row.recipe_id, row]),
           );
-          const menu = products.map((item) => {
+          const menu = (catalogError ? [] : products).map((item) => {
             const current = stockByProduct.get(item.id);
+            const drinkCups = current?.ready_cups == null ? null : Number(current.ready_cups);
             return {
               id: item.id,
               name: item.name,
               price: Number(item.selling_price),
-              drinkCups: current ? Number(current.ready_cups) : null,
-              availableCups: current && availablePackaging !== null ? Math.min(Number(current.ready_cups), availablePackaging) : null,
+              drinkCups,
+              availableCups: drinkCups !== null && availablePackaging !== null ? Math.min(drinkCups, availablePackaging) : null,
             };
           });
 
+          const incomplete = Boolean(catalogError || stock.error || availablePackaging === null ||
+            menu.some(item => item.drinkCups === null || !Number.isSafeInteger(item.drinkCups) || item.drinkCups < 0));
+          const prepared = menu.reduce((sum, item) => sum + (item.drinkCups ?? 0), 0);
           setSnapshot((current) => ({
             ...current,
-            menu: catalog.error ? current.menu : menu,
-            catalogError: Boolean(catalog.error),
-            stockError: Boolean(stock.error || packaging.error),
-            availablePackaging,
-            packagingNotice: availablePackaging !== null && menu.some((item) => (item.drinkCups ?? 0) > availablePackaging)
-              ? `Kemasan tersedia: ${cups} cup dan ${lids} tutup. ${availablePackaging ? `Cukup untuk ${availablePackaging} gelas.` : "Isi stok kemasan untuk mencatat penjualan."}`
+            menu: catalogError ? current.menu : menu,
+            closedDate: closedDate === undefined ? current.closedDate : closedDate,
+            catalogError,
+            stockError: incomplete,
+            availablePackaging: incomplete ? null : availablePackaging,
+            packagingNotice: !incomplete && availablePackaging !== null && prepared > availablePackaging
+              ? `Ada ${prepared} porsi di dapur. Kemasan tersisa ${cups} cup dan ${lids} tutup.`
               : null,
           }));
         } catch {
@@ -142,7 +160,9 @@ export function OperatorRegisterScreen({
             }),
             { cups: 0, revenue: 0 },
           );
-          setSnapshot((current) => ({ ...current, today: sales.error ? null : today, salesError: Boolean(sales.error) }));
+          const salesError = Boolean(sales.error) || !Array.isArray(sales.data) ||
+            !Number.isSafeInteger(today.cups) || !Number.isFinite(today.revenue);
+          setSnapshot((current) => ({ ...current, today: salesError ? null : today, salesError }));
         } catch {
           if (readerRef.current === reader) {
             setSnapshot((current) => ({ ...current, today: null, salesError: true }));
@@ -150,6 +170,19 @@ export function OperatorRegisterScreen({
         }
       };
 
+      // Only read the closing marker. The complete ledger belongs in Tutup Hari.
+      const readClosed = async () => {
+        try {
+          const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+            timeZone: timeZone || "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+          }).formatToParts(new Date()).map(p => [p.type, p.value]));
+          const day = `${parts.year}-${parts.month}-${parts.day}`;
+          const status = await db.from("daily_reconciliations").select("business_date")
+            .eq("location_id", locationId).eq("business_date", day).not("closed_at", "is", null)
+            .limit(1).abortSignal(reader.signal);
+          if (!status.error && Array.isArray(status.data)) return status.data[0]?.business_date ?? null;
+        } catch { /* Checkout also enforces the business date on the server. */ }
+      };
       await Promise.all([readMenu(), readToday()]);
     } catch {
       if (readerRef.current === reader) {
@@ -159,33 +192,37 @@ export function OperatorRegisterScreen({
       window.clearTimeout(timeout);
       if (readerRef.current === reader) readerRef.current = null;
     }
-  }, [locationId]);
+  }, [locationId, timeZone]);
 
-  useEffect(() => setSnapshot(initialSnapshot), [locationId]);
+  // A delayed receipt must not refresh the previous location over the current screen.
+  const activeLoad = useRef<typeof load | null>(null);
+  useEffect(() => setSnapshot(initialSnapshot), [locationId, operatorId]);
 
   useEffect(() => {
     if (!active) return;
+    activeLoad.current = load;
     void load(true);
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
     }, 30_000);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible") void load(true);
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      activeLoad.current = null;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
       const reader = readerRef.current;
       readerRef.current = null;
       reader?.abort();
     };
-  }, [active, load]);
+  }, [active, load, operatorId]);
 
   function handleCheckoutError(error: { message: string; code: string }): RegisterResult {
     const message = confirmedSaleErrors[error.message.trim().toLowerCase()];
     if (message) {
-      if (active) void load(true);
+      if (activeLoad.current === load) void load(true);
       return { ok: false, message };
     }
     if (["42501", "PGRST202", "PGRST301"].includes(error.code)) {
@@ -219,7 +256,7 @@ export function OperatorRegisterScreen({
       return { ok: false, message: "Penyimpanan belum terkonfirmasi. Coba simpan lagi.", retryable: true };
     }
 
-    if (active) void load(true);
+    if (activeLoad.current === load) void load(true);
     return { ok: true, total };
   }
 
@@ -251,7 +288,7 @@ export function OperatorRegisterScreen({
         !Number.isFinite(receipt.total) || Math.round(receipt.total * 100) !== totalCents) {
       return { ok: false, message: "Penyimpanan belum terkonfirmasi. Coba simpan lagi.", retryable: true };
     }
-    if (active) void load(true);
+    if (activeLoad.current === load) void load(true);
     return { ok: true, total: receipt.total };
   }
 
@@ -267,8 +304,11 @@ export function OperatorRegisterScreen({
       menu={snapshot.menu}
       today={snapshot.today}
       error={error}
-      availablePackaging={snapshot.availablePackaging}
-      stockNotice={snapshot.packagingNotice}
+      availablePackaging={snapshot.stockError || snapshot.catalogError ? null : snapshot.availablePackaging}
+      stockNotice={snapshot.stockError || snapshot.catalogError ? null : snapshot.packagingNotice}
+      closed={Boolean(snapshot.closedDate)}
+      onOpenProduction={onOpenProduction}
+      onReviewClose={onReviewClose}
       onOpenPackaging={onOpenPackaging}
       onReload={() => void load(true)}
       onSubmit={recordSale}

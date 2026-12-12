@@ -5,6 +5,7 @@
 }
 
 .hero {
+  container-type: inline-size;
   display: grid;
   min-width: 0;
   justify-items: start;
@@ -60,6 +61,47 @@
   color: #d6e4d9;
   font-size: 0.8125rem;
   line-height: 1.4;
+}
+
+.perCup {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin: 4px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid #ffffff42;
+  line-height: 1.3;
+}
+
+.perCup dt {
+  font-size: .8125rem;
+  color: #d6e4d9;
+}
+
+.perCup dd {
+  margin: 2px 0 0;
+  font-size: .9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.perCup > :last-child dd {
+  color: #ffbb89;
+}
+
+@container (max-width: 15rem) {
+  .perCup {
+    display: grid;
+  }
+  .perCup > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+  }
 }
 
 .target .heroAction,

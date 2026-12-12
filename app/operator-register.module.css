@@ -19,7 +19,30 @@
   color: var(--ink);
 }
 
-.today strong { font-weight: 800; }
+.recap { display: grid; width: 100%; grid-template-columns: 1fr .9fr 1.18fr; gap: 7px; margin-top: 5px; }
+.recap span { min-width: 0; line-height: 1.35; }
+.recap strong { display: block; margin-top: 3px; font-size: clamp(.94rem,4vw,1.15rem); font-weight: 800; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.reviewClose {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid #ad835d;
+  border-radius: 9px;
+  background: var(--paper, #fffcf6);
+  color: var(--green, #244d36);
+  font-size: .875rem;
+  font-weight: 750;
+}
+.reviewClose span { font-size: 1.125rem; }
+.portions { display: block; font-weight: 400; font-size: 12px; }
+.register .noDrinks { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.register .noDrinks > button { background: var(--brand); border-color: var(--ink); flex: none; }
+@media (max-width: 355px) { .recap { font-size: 12px; } .recap strong { font-size: .875rem; } }
 
 .menu {
   display: grid;

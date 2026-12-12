@@ -454,3 +454,8 @@
   .stockScreen .homeDetails > summary { padding:9px 11px; min-height:48px; }
   .stockScreen .expiredNotice .taskButton { width:100%; }
 }
+
+.closePage { max-width: 620px; }
+.closePage time { font-size: 15px; color: var(--muted); }
+.closePage .difference { color: var(--red); font-weight: 700; }
+.closePage .matched { color: var(--green); font-weight: 700; }

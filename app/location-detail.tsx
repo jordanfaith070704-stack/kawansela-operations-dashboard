@@ -294,7 +294,7 @@ export function LocationDetail({
           ) : (
             <p className={styles.empty}>Belum ada Tutup Hari untuk cart ini.</p>
           )}
-          <button className={styles.historyLink} type="button" onClick={() => openSection("Rekonsiliasi")}>Riwayat selisih kas →</button>
+          <button className={styles.historyLink} type="button" onClick={() => openSection("Rekonsiliasi")}>Riwayat stok minuman &amp; kas →</button>
         </article>
       </section>
 
