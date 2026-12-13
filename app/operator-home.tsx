@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import styles from "./operator-home.module.css";
+import { dailySales, type DailySales } from "@/lib/operator-payments";
+import { DailyPaymentSplit } from "./operator-payments";
 import { OperatorActions } from "./operator-actions";
 import { OperatorCashDay } from "./operator-cash-day";
 import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
@@ -23,7 +25,7 @@ type RawStock = {
   } | null;
 };
 type ProductSales = { product_name: string; cups: number; revenue: number; cash: number; qris: number };
-type Sales = { cups: number; revenue: number; cash: number; qris: number; products: ProductSales[] };
+type Sales = DailySales & { products: ProductSales[] };
 type LoadErrors = { sales: boolean; drinks: boolean; stock: boolean };
 const noErrors: LoadErrors = { sales: false, drinks: false, stock: false };
 const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
@@ -76,13 +78,9 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
             const result = await db.rpc("get_operator_daily_sales", { p_location_id: locationId }).abortSignal(controller.signal);
             if (result.error) throw result.error;
             if (requestId !== requestIdRef.current) return;
-            const products = (result.data ?? []) as ProductSales[];
-            const totals = products.reduce((total, row) => ({
-              cups: total.cups + Number(row.cups),
-              revenue: total.revenue + Number(row.revenue),
-              cash: total.cash + Number(row.cash),
-              qris: total.qris + Number(row.qris),
-            }), { cups: 0, revenue: 0, cash: 0, qris: 0 });
+            const products = result.data as ProductSales[];
+            const totals = dailySales(products);
+            if (!totals) throw new Error("Incomplete daily sales");
             setSales({ ...totals, products });
             setErrors((previous) => ({ ...previous, sales: false }));
           } catch { if (requestId === requestIdRef.current) setErrors((previous) => ({ ...previous, sales: true })); }
@@ -180,7 +178,7 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
         <h2 id="operator-sales-today">Penjualan hari ini</h2>
         <div className={styles.homeMetrics}>
           <article className={styles.homeRevenueCompact}>
-            <span>Omzet tercatat</span>
+            <span>Omzet bersih</span>
             <strong>{sales ? rupiah.format(sales.revenue) : "—"}</strong>
           </article>
           <article className={styles.homeMetricCompact}>
@@ -188,6 +186,7 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
             <strong>{sales ? number.format(sales.cups) : "—"}</strong>
           </article>
         </div>
+        <DailyPaymentSplit sales={sales} />
         {errors.sales ? (
           <p role="status">{sales ? "Menampilkan angka terakhir. Penjualan belum diperbarui." : "Penjualan belum bisa dimuat."}</p>
         ) : null}
@@ -241,14 +240,6 @@ export function OperatorHome({ locationId, onNavigate }: Props) {
           <p className={styles.homeSecondaryNote}>Jumlah sistem. Cocokkan dengan hitungan fisik.</p>
           {errors.stock ? <p className={styles.warning}>Stok belum diperbarui. Periksa jumlah fisik sebelum produksi.</p> : null}
           {!rawStock ? <p className={styles.empty}>{errors.stock ? "Data stok tidak tersedia." : "Memuat stok…"}</p> : rawStock.length ? rawStock.map((item) => <div className={styles.row} key={item.item_id}><div><strong>{item.inventory_items?.name ?? "Bahan"}</strong><small>{item.inventory_items?.category === "packaging" ? "Kemasan" : "Bahan produksi"}{Number(item.quantity) <= 0 ? " · Habis" : ""}</small></div><div className={styles.quantity}><strong>{displayStockQuantity(item)}</strong></div></div>) : <p className={styles.empty}>Belum ada stok tercatat. Catat bahan yang diterima melalui menu Stok.</p>}
-        </div>
-      </details>
-      <details className={styles.homeDetails} aria-label="Rincian pembayaran penjualan">
-        <summary><span>Rincian pembayaran</span><small>Tunai & QRIS</small></summary>
-        <div className={styles.homeDetailsBody}>
-          <div className={styles.row}><strong>Tunai</strong><span>{sales ? rupiah.format(sales.cash) : "—"}</span></div>
-          <div className={styles.row}><strong>QRIS</strong><span>{sales ? rupiah.format(sales.qris) : "—"}</span></div>
-          <p className={styles.homeSecondaryNote}>Jumlah gelas termasuk minuman gratis. Omzet sebelum pengembalian dana. {errors.sales ? "Angka belum berhasil diperbarui." : ""}</p>
         </div>
       </details>
     </div>

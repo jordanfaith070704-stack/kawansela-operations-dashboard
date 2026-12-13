@@ -33,7 +33,7 @@ const guides = {
         steps: [
           "Ketuk setiap minuman sesuai pesanan pelanggan. Periksa jumlah gelas di pesanan.",
           "Cocokkan total dengan uang yang diterima. Untuk QRIS, tunggu pembayaran berhasil.",
-          "Ketuk Catat tunai atau Catat QRIS sekali. Lihat hasilnya di Riwayat struk pada Laporan.",
+          "Ketuk Catat tunai atau Catat QRIS sekali. Cek total Tunai dan QRIS di Penjualan hari ini.",
         ],
       },
       availability: {
@@ -110,8 +110,8 @@ const guides = {
         },
         steps: [
           "Pilih Hari ini, 7 hari, atau Bulan ini sesuai periode yang ingin dilihat.",
-          "Baca omzet dan jumlah gelas. Menu terlaris mengurutkan minuman berdasarkan gelas yang terjual.",
-          "Buka Pembayaran dan grafik untuk melihat pembagian tunai dan QRIS.",
+          "Cek nominal dan jumlah struk Tunai dan QRIS di bawah omzet. Nilainya sudah dikurangi refund.",
+          "Lihat Menu terlaris untuk jumlah gelas per menu. Buka Riwayat struk untuk memeriksa transaksi.",
         ],
       },
       receipt: {

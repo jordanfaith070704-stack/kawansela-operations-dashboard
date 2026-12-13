@@ -29,7 +29,10 @@
 .recapHint span, .transactionToggle span { font-size: 14px; }
 .recapHint strong, .transactionToggle strong { font-size: 15px; }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.operatorWrap .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.operatorWrap .metrics { grid-template-columns: minmax(0,1.36fr) minmax(0,1fr); }
+.operatorWrap .metric:first-child { container-type:inline-size; }
+.operatorWrap .metric:first-child strong { font-size:clamp(14px,15cqi,29px); }
+.operatorWrap .metric:first-child strong[data-long] { font-size:clamp(13px,12cqi,27px); }
 .metric, .panel { min-width: 0; background: var(--sales-paper); border: 1px solid var(--sales-line); border-radius: 16px; padding: 20px; }
 .metric span { display: block; color: var(--sales-muted); font-size: 13px; font-weight: 750; line-height: 1.5; }
 .metric strong { display: block; font-size: clamp(24px, 3vw, 32px); font-weight: 800; margin-top: 8px; letter-spacing: -.04em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -168,7 +171,7 @@
 .reportDetails[open] > summary::after { content: "−"; }
 .reportDetailsBody { display: grid; gap: 12px; padding: 0 12px 12px; }
 .operatorPayments { display: grid; gap: 8px; }
-.operatorPayments > span { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.operatorPayments > span { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; }
 .operatorPayments + p { margin-top: 12px; }
 
 .reportRefresh { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--sales-muted); }

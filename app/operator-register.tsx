@@ -1,6 +1,8 @@
 "use client";
 
 import { Banknote, CalendarDays, Plus, QrCode } from "lucide-react";
+import type { DailySales } from "@/lib/operator-payments";
+import { DailyPaymentSplit } from "./operator-payments";
 import { CupArt } from "./kawan-art";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +16,7 @@ export type RegisterMenuItem = {
   drinkCups?: number | null;
 };
 
-export type RegisterToday = { cups: number; revenue: number };
+export type RegisterToday = DailySales;
 type RegisterPayment = "cash" | "qris_static";
 
 export type RegisterSale = {
@@ -96,7 +98,8 @@ function createBusinessClock(timeZone: string) {
   const label = new Intl.DateTimeFormat("id-ID", {
     timeZone, weekday: "short", day: "numeric", month: "long", year: "numeric",
   });
-  return { date, label, zoneLabel: zoneLabels[timeZone] ?? timeZone };
+  const shortDate = new Intl.DateTimeFormat("id-ID", { timeZone, day: "numeric", month: "short", year: "numeric" });
+  return { date, label, shortDate, zoneLabel: zoneLabels[timeZone] ?? timeZone };
 }
 
 const defaultBusinessClock = createBusinessClock("Asia/Jakarta");
@@ -416,14 +419,18 @@ export function OperatorRegister({
   return (
     <section className={styles.register} aria-label="Kasir">
       <div className={styles.today}>
-        <time dateTime={clock.date.format(now)} suppressHydrationWarning>
-          <CalendarDays aria-hidden="true" size={15} />{clock.label.format(now)} · {clock.zoneLabel}
-        </time>
+        <div className={styles.dayHeading}>
+          <h2>Penjualan hari ini</h2>
+          <time dateTime={clock.date.format(now)} suppressHydrationWarning>
+            <CalendarDays aria-hidden="true" size={14} />{clock.shortDate.format(now)} · {clock.zoneLabel}
+          </time>
+        </div>
         <div className={styles.recap}>
           <span>{closed ? "Status kasir" : editing ? "Bisa ditambah" : "Siap dijual"}<strong>{closed ? "Sudah tutup" : sellable === null ? "—" : `${number.format(sellable)} gelas`}</strong></span>
           <span>Terjual<strong>{today ? `${number.format(today.cups)} gelas` : "—"}</strong></span>
-          <span>Omzet<strong>{today ? currency.format(today.revenue) : "—"}</strong></span>
+          <span>Omzet<strong data-long={today && today.revenue >= 10000000 || undefined}>{today ? currency.format(today.revenue) : "—"}</strong></span>
         </div>
+        <DailyPaymentSplit sales={today} />
         {closed && onReviewClose && (
           <button className={styles.reviewClose} type="button" onClick={onReviewClose}>
             Lihat hasil rekonsiliasi <span aria-hidden="true">→</span>

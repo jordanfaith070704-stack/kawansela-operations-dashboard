@@ -459,3 +459,4 @@
 .cashNotes > summary::-webkit-details-marker { display: none; }
 .cashNotes > summary svg:last-child { margin-left: auto; }
 .cashNotes[open] > summary svg:last-child { transform: rotate(180deg); }
+.homeSalesToday .homeMetrics { margin-bottom: 10px; }

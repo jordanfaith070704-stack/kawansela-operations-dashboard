@@ -348,3 +348,14 @@
   .menu > li:only-child { grid-column: 1/-1; }
   .order { max-width: none; }
 }
+
+.dayHeading { width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px 10px; }
+.dayHeading h2 { font: 680 17px/1.2 var(--display-font); margin:0; color:var(--paper); }
+.dayHeading time { font-size:12px; gap:5px; }
+.recap span:last-child { container-type:inline-size; }
+.recap span:last-child strong { font-size:clamp(13px, 15cqi, 22px); }
+.recap span:last-child strong[data-long] { font-size:clamp(12px, 13cqi, 20px); }
+@media(max-width:360px) {
+  .dayHeading h2 { font-size:15px; }
+  .dayHeading time svg { display:none; }
+}

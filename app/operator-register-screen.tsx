@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { dailySales } from "@/lib/operator-payments";
 import { createClient } from "@/lib/supabase/client";
 import {
   OperatorRegister,
@@ -20,7 +21,6 @@ type CatalogRow = {
 type DrinkStockRow = { recipe_id: string; ready_cups: number };
 type PackagingRow = { quantity: number; inventory_items: { sku: string } | null };
 const packagingSkus = ["CUP-12OZ", "LID-12OZ"];
-type SalesRow = { cups: number; revenue: number };
 type SaleReceipt = { sale_id: string; request_id: string; total: number | string };
 type OrderReceiptItem = { sale_id: string; recipe_id: string; quantity: number; unit_price: number; total: number };
 type Snapshot = {
@@ -153,16 +153,8 @@ export function OperatorRegisterScreen({
           const sales = await db.rpc("get_operator_daily_sales", { p_location_id: locationId }).abortSignal(reader.signal);
           if (readerRef.current !== reader) return;
 
-          const today = ((sales.data ?? []) as SalesRow[]).reduce(
-            (sum, row) => ({
-              cups: sum.cups + Number(row.cups),
-              revenue: sum.revenue + Number(row.revenue),
-            }),
-            { cups: 0, revenue: 0 },
-          );
-          const salesError = Boolean(sales.error) || !Array.isArray(sales.data) ||
-            !Number.isSafeInteger(today.cups) || !Number.isFinite(today.revenue);
-          setSnapshot((current) => ({ ...current, today: salesError ? null : today, salesError }));
+          const today = sales.error ? null : dailySales(sales.data);
+          setSnapshot((current) => ({ ...current, today, salesError: today === null }));
         } catch {
           if (readerRef.current === reader) {
             setSnapshot((current) => ({ ...current, today: null, salesError: true }));

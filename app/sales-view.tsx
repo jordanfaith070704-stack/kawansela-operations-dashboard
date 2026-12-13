@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { paymentBreakdown, type Payment } from "@/lib/operator-payments";
+import { OperatorPaymentReport } from "./operator-payments";
 import { ReceiptPayment } from "./receipt-payment";
 import styles from "./sales-view.module.css";
 
@@ -414,6 +416,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [period, setPeriod] = useState<Period>("day");
   const [rollups, setRollups] = useState<Rollup[]>([]);
+  const [netPayments, setNetPayments] = useState<Payment[] | null>(null);
   const [productRecap, setProductRecap] = useState<ProductRecap[]>([]);
   const [recapError, setRecapError] = useState(false);
   const [cartPerformance, setCartPerformance] = useState<CartPerformance[]>([]);
@@ -438,6 +441,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
       setLoading(true);
       setRows([]);
       setRollups([]);
+      setNetPayments(null);
       setProductRecap([]);
       // An interrupted initial request must not look like zero net sales.
       setRecapError(!master);
@@ -465,17 +469,26 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
         .order("id")
         .limit(historyRowLimit + 1);
       if (locationId) query = query.eq("location_id", locationId);
-      const [salesResult, rollupResult, productResult, cartPerformanceResult] = await Promise.all([
+      const params = { p_location_id: locationId, p_period: period };
+      const [salesResult, reportResult, masterProducts, cartPerformanceResult] = await Promise.all([
         query.abortSignal(controller.signal),
-        db.rpc("get_sales_rollup", { p_location_id: locationId, p_period: period }).abortSignal(controller.signal),
-        master && period === "day"
-          ? Promise.resolve({ data: [], error: null })
-          : db.rpc("get_sales_product_recap", { p_location_id: locationId, p_period: period }).abortSignal(controller.signal),
+        db.rpc(master ? "get_sales_rollup" : "get_operator_sales_report", params).abortSignal(controller.signal),
+        master && period !== "day"
+          ? db.rpc("get_sales_product_recap", params).abortSignal(controller.signal)
+          : Promise.resolve({ data: [], error: null }),
         period === "day" || !master
           ? Promise.resolve({ data: [], error: null })
           : db.rpc("get_cart_sales_performance", { p_period: period }).abortSignal(controller.signal),
       ]);
       if (activeRequest.current !== controller) return;
+      // A single operator snapshot covers the entire period, including older receipts.
+      const report = reportResult.data;
+      const reportFailed = Boolean(reportResult.error) || (!master && (
+        report?.location !== locationId || report?.period !== period ||
+        !Array.isArray(report?.buckets) || !Array.isArray(report?.products)
+      ));
+      const rollupResult = { data: master ? report : report?.buckets, error: reportFailed };
+      const productResult = master ? masterProducts : { data: report?.products, error: reportFailed };
       if (!salesResult.error) {
         const salesRows = (salesResult.data ?? []) as unknown as Sale[];
         const history = await completeHistoryRows(db, locationId, salesRows, false, controller.signal);
@@ -498,14 +511,23 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
         productResult.data.some((row: ProductRecap) => !row || typeof row.product_name !== "string" ||
           row.cups == null || !Number.isSafeInteger(Number(row.cups)) ||
           row.revenue == null || !Number.isFinite(Number(row.revenue)));
-      setProductRecap(missingRecap ? [] : (productResult.data as ProductRecap[]).map((row) => ({
+      const products = missingRecap ? [] : (productResult.data as ProductRecap[]).map((row) => ({
         ...row,
         cups: Number(row.cups),
         revenue: Number(row.revenue),
         previous_cups: Number(row.previous_cups ?? 0),
         previous_revenue: Number(row.previous_revenue ?? 0),
-      })));
+      }));
+      const payments = master || missingRecap ? null : paymentBreakdown(report.payments,
+        products.reduce((sum, row) => sum + row.revenue, 0),
+        (report.buckets as Rollup[]).reduce((sum, row) => sum + Number(row.revenue), 0));
+      setProductRecap(products);
       setRecapError(missingRecap);
+      setNetPayments(payments);
+      if (!master && reportFailed) {
+        setTotalsUnavailable(true);
+        setRollups([]);
+      }
       setCartPerformance(cartPerformanceResult.error ? [] : ((cartPerformanceResult.data ?? []) as CartPerformance[]).map((row) => ({
         ...row,
         cups: Number(row.cups),
@@ -514,7 +536,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
         active_days: Number(row.active_days),
       })));
       setCartPerformanceError(Boolean(cartPerformanceResult.error));
-      if (rollupResult.error || salesResult.error || (!master && missingRecap) || controller.signal.aborted) {
+      if (rollupResult.error || salesResult.error || (!master && (missingRecap || !payments)) || controller.signal.aborted) {
         setError(lastUpdatedRef.current
           ? "Pembaruan belum lengkap. Sebagian angka memakai data terakhir."
           : "Sebagian data penjualan belum dapat dimuat.");
@@ -716,7 +738,7 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
   const salesMetrics = (<section className={styles.metrics}>
         <article className={styles.metric}>
           <span>{master ? `Omzet bruto · ${periodLabel}` : "Omzet bersih"}</span>
-          <strong>{master ? metricValue(summary.revenue) : metricValue(currentProductRevenue, true, recapError)}</strong>
+          <strong data-long={!master && currentProductRevenue >= 10000000 || undefined}>{master ? metricValue(summary.revenue) : metricValue(currentProductRevenue, true, recapError)}</strong>
         </article>
         <article className={styles.metric}>
           <span>{master ? `Gelas tercatat · ${periodLabel}` : "Gelas terjual"}</span>
@@ -861,10 +883,10 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
           <p className={styles.reportDate}>{formatReportDates(period, displayTimeZone)}</p>
         </div>
         {salesMetrics}
+        <OperatorPaymentReport rows={netPayments} loading={loading} />
         {reportWarning}
         <article className={styles.panel}>
           <h2>Menu terlaris</h2>
-          <p className={styles.sub}>Omzet dan jumlah gelas sudah dikurangi pengembalian dana.</p>
           {loading ? (
             <p className={styles.menuNotice}>Memuat penjualan…</p>
           ) : recapError ? (
@@ -889,13 +911,18 @@ function PeriodSalesReport({ locationId, timeZone, master = false, initialHistor
           <div className={styles.reportDetailsBody}>{historyPanel}</div>
         </details>
         <details className={styles.reportDetails}>
-          <summary>Pembayaran dan grafik</summary>
+          <summary>Grafik dan omzet sebelum refund</summary>
           <div className={styles.reportDetailsBody}>
             <article className={styles.panel}>
               <div className={styles.operatorPayments}>
                 <span>Total sebelum refund <strong>{metricValue(summary.revenue)}</strong></span>
                 <span>Tunai <strong>{metricValue(summary.cash)}</strong></span>
                 <span>QRIS <strong>{metricValue(summary.qris)}</strong></span>
+                {!loading && netPayments?.map(p => p.gross - p.amount >= 0.5 ? (
+                  <span key={p.method}>Refund {paymentLabel(p.method === "qris" ? "qris_static" : p.method)}
+                    <strong>−{money.format(p.gross - p.amount)}</strong>
+                  </span>
+                ) : null)}
                 {!loading && !totalsUnavailable && otherPayments !== 0 ? (
                   <span>Lainnya <strong>{metricValue(otherPayments)}</strong></span>
                 ) : null}
