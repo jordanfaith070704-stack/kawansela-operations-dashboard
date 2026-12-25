@@ -1,0 +1,18 @@
+.cost{max-width:720px;margin:0 auto 100px;border-radius:20px;background:#fffcf6;overflow:hidden;border:1px solid #ded6c8;color:#15251e}
+.cost header{padding:20px;background:#2e4e3d;color:white}
+.cost h2,.cost p{margin:0}.cost p{font-size:15px;line-height:1.5;margin-top:6px}
+.cost>p{padding:12px 18px;background:#fff0cc}
+.cost article{border-top:1px solid #e4ddcf}
+.cost button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+.cost article>button{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px;width:100%;font-weight:700;text-align:left}
+.cost article>button:hover,.cost button[aria-expanded=true]{background:#f3f4ea}
+.cost span:last-child{text-align:right;color:#294d3a}
+.cost small{display:block;color:#65665a;margin-top:4px;font-weight:500}
+.cost span:last-child small{color:#a63e06;font-weight:700}
+.cost form{padding:8px 16px 18px;background:#f3f4ea}
+.cost form div{display:grid;grid-template-columns:3fr 2fr;gap:12px;margin:12px 0}
+.cost label{font-weight:700;font-size:14px;min-width:0}
+.cost input{display:block;margin-top:6px;padding:12px;width:100%;box-sizing:border-box;border-radius:10px;border:1px solid #a5ab9d;font:inherit;font-size:17px;background:white;color:#17271c}
+.cost form button{padding:13px;width:100%;border-radius:12px;background:#ff7225;font-weight:700;margin-top:10px}
+.cost form button+button{background:white;color:#294d3a}
+.cost button:disabled{opacity:.55;cursor:default}

@@ -308,7 +308,7 @@
   box-shadow: 0 2px 0 #322a1410;
 }
 .menuItem:disabled { box-shadow: none; background: #faf7f0; }
-.menuItem:disabled .menuPhoto { filter: saturate(.6); }
+.menuItem:disabled .menuPhoto { filter: none; }
 .menuPhoto { object-fit: contain; width: clamp(40px,11vw,55px); height: 52px; background: transparent; }
 .menuInfo > strong { font: 720 clamp(16px,4vw,19px)/1.18 var(--display-font); letter-spacing: -.018em; }
 .menuInfo > span { color: var(--green); font: 650 15px/1.4 var(--body-font); }
@@ -359,3 +359,6 @@
   .dayHeading h2 { font-size:15px; }
   .dayHeading time svg { display:none; }
 }
+
+.menuItem .menuPhoto{width:74px;height:78px;align-self:center}
+@media(max-width:620px){.menuItem .menuPhoto{width:clamp(40px,13vw,62px);height:64px}}

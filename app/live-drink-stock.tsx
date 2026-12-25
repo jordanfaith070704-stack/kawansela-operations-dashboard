@@ -1,7 +1,7 @@
 "use client";
 
-import { CupArt } from "./kawan-art";
-import Image from "next/image";
+import { DrinkPhoto } from "./drink-photo";
+
 import { useEffect, useRef, type ReactNode } from "react";
 import { stockTotals } from "@/lib/coach-live";
 import { RefreshButton, SnapshotTime } from "./live-status";
@@ -9,23 +9,6 @@ import { useCoachLive } from "./use-coach-live";
 import styles from "./live-drink-stock.module.css";
 
 const number = new Intl.NumberFormat("id-ID");
-
-function DrinkPhoto({ name }: { name: string }) {
-  if (
-    name.normalize("NFKC").trim().toLocaleLowerCase("id-ID") === "americano"
-  ) {
-    return (
-      <Image
-        src="/menu/americano.webp"
-        alt=""
-        width={48}
-        height={48}
-        className={styles.photo}
-      />
-    );
-  }
-  return <CupArt name={name} className={styles.placeholder} />;
-}
 
 type StockProps = {
   locationId: string;
@@ -110,7 +93,7 @@ export function LiveDrinkStock({ locationId, revision, children }: StockProps) {
                 <tr key={drink.id}>
                   <th scope="row">
                     <div className={styles.drink}>
-                      <DrinkPhoto name={drink.name} />
+                      <DrinkPhoto name={drink.name} className={styles.photo} />
                       <div className={styles.name}>
                         <strong>{drink.name}</strong>
                         <small>

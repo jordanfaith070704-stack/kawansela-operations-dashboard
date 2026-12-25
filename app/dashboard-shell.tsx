@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { MasterCartSection } from "./location-detail";
 import { LocationWizard } from "./location-wizard";
+import { LocalCosts } from "./local-costs";
 import { OperatorMenuPrices } from "./operator-menu-prices";
 import { OperatorHome } from "./operator-home";
 import { GuideDirectory, guideForPage, PageHelp } from "./operator-feature-guide";
@@ -248,6 +249,8 @@ export function DashboardShell({
           }} onSignOut={signOut} />
         ) : !isMaster && active === "Panduan operator" ? (
           <GuideDirectory />
+        ) : !isMaster && active === "Harga bahan baku" && locationId ? (
+          <LocalCosts key={locationId} locationId={locationId} locationName={locationName} />
         ) : !isMaster && active === "Harga jual" && locationId ? (
           <OperatorMenuPrices locationId={locationId} onEditingChange={setEditingPrice} />
         ) : !isMaster && active === "Hari Ini" && locationId ? (

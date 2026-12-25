@@ -8,6 +8,7 @@ import styles from "./operator-register-navigation.module.css";
 
 const settingsItems = [
   { icon: Clock3, view: "Hari Ini", label: "Ringkasan hari ini" },
+  { icon: Package, view: "Harga bahan baku", label: "Ubah harga bahan baku" },
   { icon: Tags, view: "Harga jual", label: "Ubah harga jual" },
   { icon: ChefHat, view: "Resep", label: "Resep minuman" },
   { icon: ClipboardCheck, view: "Tutup Hari", label: "Tutup hari" },

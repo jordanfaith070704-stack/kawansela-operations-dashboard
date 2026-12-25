@@ -3,12 +3,11 @@
 import { Banknote, CalendarDays, Plus, QrCode } from "lucide-react";
 import type { DailySales } from "@/lib/operator-payments";
 import { DailyPaymentSplit } from "./operator-payments";
-import { CupArt } from "./kawan-art";
-import Image from "next/image";
+import { DrinkPhoto } from "./drink-photo";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./operator-register.module.css";
 
-const menuPhotos: Record<string, [string,number,number]> = {"kopi susu kawan":["coffee",19.2,50],"kopi susu sela":["coffee",50,50],"americano":["coffee",80.9,50],"matcha":["other",30.3,31.65],"hazelnut choco":["other",69.5,31.65],"chocolate":["other",30.3,68.4],"lychee tea":["other",69.5,68.4]};
 
 export type RegisterMenuItem = {
   id: string;
@@ -468,7 +467,6 @@ export function OperatorRegister({
       {menu?.length ? (
         <ul className={styles.menu} aria-label="Menu minuman">
           {menu.map((item) => {
-            const photo = menuPhotos[item.name.normalize("NFKC").trim().toLocaleLowerCase("id-ID")];
             const portions = item.drinkCups === undefined ? item.availableCups : item.drinkCups;
             const ordered = editing ? reserved.get(item.id) ?? 0 : 0;
             const remaining = portions === null || prepared === null ? null : Math.max(0, portions - ordered);
@@ -495,12 +493,7 @@ export function OperatorRegister({
                     <strong>{item.name}</strong>
                     <span>{currency.format(item.price)}</span>
                   </span>
-                  {Array.isArray(photo) ? (
-                    <span className={styles.menuPhoto} style={{position:"relative",overflow:"hidden"}}>
-                      <Image alt="" unoptimized width={941} height={1672} src={`/menu/kawansela-${photo[0]}.webp`}
-                        style={{position:"absolute",left:"50%",top:"50%",height:"420%",width:"auto",maxWidth:"none",transform:`translate(-${photo[1]}%, -${photo[2]}%)`}} />
-                    </span>
-                  ) : <CupArt name={item.name} className={styles.menuPhoto} />}
+                  <DrinkPhoto name={item.name} className={styles.menuPhoto} />
                   <span className={styles.menuStock} data-available={!closed && !locked && Boolean(allowed)}>
                     <span>
                       {stockLabel()}

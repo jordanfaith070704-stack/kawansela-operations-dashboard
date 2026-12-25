@@ -460,3 +460,16 @@
 .cashNotes > summary svg:last-child { margin-left: auto; }
 .cashNotes[open] > summary svg:last-child { transform: rotate(180deg); }
 .homeSalesToday .homeMetrics { margin-bottom: 10px; }
+
+.wrap .recipeCard{display:grid;grid-template-columns:minmax(0,1fr) clamp(68px,18vw,102px);gap:6px 8px;border-radius:18px;padding:16px;text-align:left;align-items:center}
+.wrap .recipeCard .cardDrink{grid-column:2;grid-row:1/5;width:100%;height:auto;align-self:center}
+.wrap .recipeCard strong{font-size:clamp(19px,3vw,25px);line-height:1.14}
+.wrap .recipeCard span{font-size:11px;letter-spacing:.07em}
+.wrap .recipeCard b{color:#9c400b}
+.wrap .recipeCard:is(:hover,:focus-visible) :is(span,small,b,strong){color:inherit}
+.wrap .recipeHero{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#2e4e3d;padding:20px;color:white}
+.wrap .recipeHero :is(h2,p,span){color:inherit}
+.wrap .recipeHero h2{font-size:clamp(24px,5vw,36px);line-height:1.1}
+.wrap .recipeHero span{color:#ffdb74}
+.wrap .heroDrink{width:clamp(88px,24vw,150px);height:auto;flex:none}
+@media(max-width:620px){.wrap .recipeCards{grid-template-columns:1fr}}

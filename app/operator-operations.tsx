@@ -7,6 +7,7 @@ import { OperatorActions, type StockCountPlan } from "./operator-actions";
 import { discardableExpired, nextBatchExpiry } from "@/lib/operator-batch-expiry";
 import { validDrinkPlan, type DrinkClosePlan } from "@/lib/operator-close-drinks";
 import { OperatorCashDay } from "./operator-cash-day";
+import { DrinkPhoto } from "./drink-photo";
 import { LiveDrinkStock } from "./live-drink-stock";
 import { OperatorDrinkStock, type DrinkStock } from "./operator-drink-stock";
 import styles from "./operator-home.module.css";
@@ -753,7 +754,7 @@ export function OperatorOperations({
           <span>RESEP AKTIF · V{version.version}</span>
           <h2>{recipe.name}</h2>
           <p>1 batch untuk {quantity.format(cups)} gelas · Target {quantity.format(version.batch_ml)} ml</p>
-        </div></header>
+        </div><DrinkPhoto name={recipe.name} className={styles.heroDrink}/></header>
         {nutella && <section style={{padding:"16px 20px",background:"#f8f1e5",color:"#151811"}}>
           <h3 style={{fontSize:21,margin:"0 0 8px"}}>01 · Premix Nutella 1:1</h3>
           <p style={{fontSize:15,lineHeight:1.5,margin:0}}>Aduk 90 g Nutella dengan 90 ml air panas sampai larut. Takar <strong>{quantity.format(nutella.quantity)} ml premix jadi</strong> untuk {quantity.format(cups)} gelas. Gunakan hanya volume yang ditakar.</p>
@@ -770,7 +771,7 @@ export function OperatorOperations({
               <strong style={{fontSize:22}}>{half} ml</strong><br/>Air minum hangat
             </div>
           </div>
-          <p style={{fontSize:15,lineHeight:1.5,margin:"12px 0 0"}}>Aduk sampai larut. Timbang <strong>{quantity.format(mixGrams)} g premix jadi</strong> untuk satu batch. Air sudah termasuk, cukup tambahkan sekali.</p>
+          <p style={{fontSize:15,lineHeight:1.5,margin:"12px 0 0"}}>Aduk sampai larut. Tutup wadah bersih dan beri label waktu pembuatan. Segera simpan di kulkas (maks. 4 °C) selama <strong>24 jam sebelum dipakai</strong>. Ikuti petunjuk penyimpanan produsen. Timbang <strong>{quantity.format(mixGrams)} g premix jadi</strong> untuk satu batch. Air sudah termasuk, cukup tambahkan sekali.</p>
         </section>}
         <section style={{padding:"18px 16px"}}>
           <h3 style={{margin:"0 0 12px",fontSize:19}}>{standardMix || nutella ? "02" : "01"} · Takaran bahan</h3>
@@ -808,7 +809,7 @@ export function OperatorOperations({
         </section>
       </article></div>;
     }
-    return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk dapurmu.</div>:null}</article></div>;
+    return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><DrinkPhoto name={item.name} className={styles.cardDrink}/><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk dapurmu.</div>:null}</article></div>;
   }
   const savedCashDay = cashDay?.day_id && cashDay.opening_cash !== null ? {
     businessDate: cashDay.business_date,
