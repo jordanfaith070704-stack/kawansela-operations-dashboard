@@ -282,7 +282,7 @@ function ProfitAdvice({
   } else if (!report.completeCosts || report.grossProfit === null) {
     title = "Cek harga beli";
     advice =
-      "Sebagian HPP penjualan belum lengkap. Isi harga untuk pembelian berikutnya.";
+      "Sebagian HPP penjualan belum lengkap. Buka Pengaturan lalu pilih Ubah harga bahan baku.";
     if (onReceive)
       action = { label: "Terima barang dan isi harga", run: onReceive };
   } else if (report.grossProfit <= 0) {

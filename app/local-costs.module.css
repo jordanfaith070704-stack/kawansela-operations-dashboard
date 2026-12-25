@@ -16,3 +16,10 @@
 .cost form button{padding:13px;width:100%;border-radius:12px;background:#ff7225;font-weight:700;margin-top:10px}
 .cost form button+button{background:white;color:#294d3a}
 .cost button:disabled{opacity:.55;cursor:default}
+.report{padding:14px 16px;background:#f8ecd4}
+.report summary{font-weight:750;color:#2e4e3d;cursor:pointer}
+.report div{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:5px;align-items:center;text-align:right;font-size:14px;padding:7px 0;border-top:1px solid #ded4c0}
+.report div:first-of-type{margin-top:10px;font-size:12px;color:#5d5d51}
+.report div span:first-child{display:flex;align-items:center;text-align:left;gap:6px}
+.report .drink{width:32px;height:39px}
+@media(max-width:410px){.report div{font-size:13px}.report{padding:14px 10px}.report .drink{width:25px;height:32px}}
