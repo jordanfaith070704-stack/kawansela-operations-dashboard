@@ -733,18 +733,81 @@ export function OperatorOperations({
   if (view === "Resep") {
     const recipe = recipes.find((item) => item.id === selectedRecipeId);
     const version = recipe?.recipe_versions.find((item) => item.version === recipe.active_version);
-    if (recipe && version) return <div className={styles.wrap}><article className={styles.recipeDetail}>
-      {!navigation ? (
-        <button data-ui="back" type="button" className={styles.backButton} onClick={() => setLocalRecipeId(null)}>
-          Kembali ke daftar resep
-        </button>
-      ) : null}
-      <header className={styles.recipeHero}><div><span>RESEP AKTIF · V{version.version}</span><h2>{recipe.name}</h2><p>{version.note && version.note !== "New Recipe" ? version.note : "Standar produksi dari Kawansela Master."}</p></div><b>AKTIF</b></header>
-      <div className={styles.recipeMetrics}><div><span>Hasil batch</span><strong>{quantity.format(version.batch_ml)} mL</strong></div><div><span>Porsi</span><strong>{quantity.format(version.serving_ml)} mL</strong></div><div><span>Estimasi hasil</span><strong>{Math.floor(version.batch_ml / version.serving_ml)} cup</strong></div><div><span>Gunakan ≤</span><strong>{version.carry_days} hari</strong></div></div>
-      <section className={styles.recipeSection}><div><span>01 · SIAPKAN</span><h3>Bahan</h3></div><div className={styles.ingredientList}>{version.recipe_version_lines.map((line,index)=><div key={`${line.inventory_items?.name}-${index}`}><span>{line.quantity} {line.inventory_items?.unit}</span><strong>{line.inventory_items?.name ?? "Bahan"}</strong></div>)}</div></section>
-      <section className={styles.recipeSection}><div><span>02 · KERJAKAN</span><h3>Urutan produksi</h3></div><ol className={styles.workSteps}><li>Siapkan wadah produksi bersih.</li><li>Ukur bahan mengikuti daftar di atas.</li><li>Campurkan sesuai standar produk.</li><li>Buka menu <strong>Produksi</strong> untuk mencatat batch yang dibuat.</li></ol></section>
-      <footer className={styles.recipeCallout}>Operator hanya menjalankan resep ini. Perubahan nama, bahan, atau versi dilakukan oleh Master.</footer>
-    </article></div>;
+    if (recipe && version) {
+      const cups = version.batch_ml / version.serving_ml;
+      const lines = version.recipe_version_lines;
+      const mix = lines.find(({inventory_items: item}) =>
+        item?.name === "Premix Krimer" && item.unit === "g");
+      const mixGrams = Number(mix?.quantity);
+      const half = quantity.format(mixGrams / 2);
+      const note = version.note || "";
+      const standardMix = mixGrams > 0 && note.startsWith("Premix krimer 1:1");
+      const nutella = lines.find(({inventory_items: item}) =>
+        item?.name === "Premix Nutella" && item.unit === "ml");
+      const extra = standardMix
+        ? note.split("Jangan tambahkan lagi. ").slice(1).join("Jangan tambahkan lagi. ")
+        : "";
+      return <div className={styles.wrap}><article className={styles.recipeDetail}>
+        {!navigation && <button data-ui="back" type="button" className={styles.backButton} onClick={() => setLocalRecipeId(null)}>Kembali ke daftar resep</button>}
+        <header className={styles.recipeHero}><div>
+          <span>RESEP AKTIF · V{version.version}</span>
+          <h2>{recipe.name}</h2>
+          <p>1 batch untuk {quantity.format(cups)} gelas · Target {quantity.format(version.batch_ml)} ml</p>
+        </div></header>
+        {nutella && <section style={{padding:"16px 20px",background:"#f8f1e5",color:"#151811"}}>
+          <h3 style={{fontSize:21,margin:"0 0 8px"}}>01 · Premix Nutella 1:1</h3>
+          <p style={{fontSize:15,lineHeight:1.5,margin:0}}>Aduk 90 g Nutella dengan 90 ml air panas sampai larut. Takar <strong>{quantity.format(nutella.quantity)} ml premix jadi</strong> untuk {quantity.format(cups)} gelas. Gunakan hanya volume yang ditakar.</p>
+        </section>}
+        {standardMix && <section style={{padding:"16px 20px",background:"#f8f1e5",color:"#151811"}}>
+          <span style={{fontSize:12,fontWeight:700}}>01 · UNTUK {quantity.format(cups)} GELAS</span>
+          <h3 style={{fontSize:21,margin:"6px 0 12px"}}>Premix krimer 1:1</h3>
+          <div style={{display:"grid",gridTemplateColumns:"1fr auto 1fr",alignItems:"center",gap:8,textAlign:"center",fontSize:13}}>
+            <div style={{padding:"10px 4px",background:"white",borderRadius:10}}>
+              <strong style={{fontSize:22}}>{half} g</strong><br/>Krimer bubuk
+            </div>
+            <strong style={{fontSize:22}}>+</strong>
+            <div style={{padding:"10px 4px",background:"white",borderRadius:10}}>
+              <strong style={{fontSize:22}}>{half} ml</strong><br/>Air minum hangat
+            </div>
+          </div>
+          <p style={{fontSize:15,lineHeight:1.5,margin:"12px 0 0"}}>Aduk sampai larut. Timbang <strong>{quantity.format(mixGrams)} g premix jadi</strong> untuk satu batch. Air sudah termasuk, cukup tambahkan sekali.</p>
+        </section>}
+        <section style={{padding:"18px 16px"}}>
+          <h3 style={{margin:"0 0 12px",fontSize:19}}>{standardMix || nutella ? "02" : "01"} · Takaran bahan</h3>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:14,lineHeight:1.4}}>
+            <thead><tr style={{textAlign:"right",fontSize:12}}>
+              <th style={{textAlign:"left",paddingBottom:8}}>Bahan</th>
+              <th>1 gelas</th><th>{quantity.format(cups)} gelas</th>
+            </tr></thead>
+            <tbody>{lines.map((line,index) => {
+              const item = line.inventory_items;
+              const unit = item?.unit ?? "";
+              const cell = {textAlign:"right" as const,whiteSpace:"nowrap" as const,paddingLeft:6};
+              return <tr key={index} style={{borderTop:"1px solid #d7ccbb"}}>
+                <th scope="row" style={{padding:"11px 0",textAlign:"left",overflowWrap:"anywhere",fontWeight:500}}>
+                  {line === mix ? "Premix krimer jadi" : item?.name ?? "Bahan"}
+                </th>
+                <td style={cell}>{quantity.format(line.quantity / cups)} {unit}</td>
+                <td style={{...cell,fontWeight:750}}>{quantity.format(line.quantity)} {unit}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+          <p style={{fontSize:13}}>Target per gelas {version.serving_ml} ml · Gunakan ≤ {version.carry_days} hari</p>
+          {note && note !== "New Recipe" && <details open={!standardMix && !nutella} style={{fontSize:14,lineHeight:1.5}}>
+            <summary style={{cursor:"pointer",padding:"12px 0",fontWeight:700}}>Catatan resep</summary>
+            {extra || note}
+          </details>}
+        </section>
+        <section className={styles.recipeSection}>
+          <div><span>{standardMix || nutella ? "03" : "02"} · PRODUKSI</span><h3>Campur dan catat</h3></div>
+          <ol className={styles.workSteps}>
+            <li>Ukur bahan sesuai kolom {quantity.format(cups)} gelas.</li>
+            <li>Campur dalam wadah bersih sampai rata. Periksa volume akhir.</li>
+            <li>Catat batch di menu <strong>Produksi</strong>.</li>
+          </ol>
+        </section>
+      </article></div>;
+    }
     return <div className={styles.wrap}><article className={styles.panel}><div className={styles.panelHead}><div><h3>Resep kerja</h3><p>Pilih produk, ikuti takaran, lalu catat produksi.</p></div></div><div className={styles.recipeCards}>{recipes.map((item)=>{const active=item.recipe_versions.find((entry)=>entry.version===item.active_version);return <button type="button" className={styles.recipeCard} key={item.id} disabled={!active} onClick={()=>openRecipe(item.id)}><span>{active ? `AKTIF · V${item.active_version}` : "BELUM TERSEDIA"}</span><strong>{item.name}</strong><small>{active ? `${quantity.format(active.batch_ml)} mL per batch` : "Resep belum tersedia"}</small><b>{active ? "Lihat resep" : "Minta resep ke admin"}</b></button>;})}</div>{loading?<div className={styles.empty}>Memuat resep…</div>:!recipes.length?<div className={styles.empty}>Belum ada resep aktif. Minta admin menerbitkan resep untuk dapurmu.</div>:null}</article></div>;
   }
   const savedCashDay = cashDay?.day_id && cashDay.opening_cash !== null ? {
