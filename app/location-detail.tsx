@@ -52,7 +52,8 @@ export function LocationDetail({
   closeDate,
   onBack,
   backLabel,
-  onArchived,
+  onEdit,
+  onArchive,
   onOpenAccounts,
 }: {
   location: Location;
@@ -60,7 +61,8 @@ export function LocationDetail({
   closeDate?: string;
   onBack: () => void;
   backLabel?: string;
-  onArchived: () => void;
+  onEdit: () => void;
+  onArchive: () => void;
   onOpenAccounts?: () => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -72,7 +74,6 @@ export function LocationDetail({
   const [leadDrafts, setLeadDrafts] = useState<Record<string, number>>({});
   const [savingLead, setSavingLead] = useState("");
   const [actionMessage, setActionMessage] = useState("");
-  const [archiving, setArchiving] = useState(false);
   const [sectionStack, setSectionStack] = useState<(MasterCartSection | null)[]>([initialSection ?? null]);
   const section = sectionStack[sectionStack.length - 1];
   const [receiptDate, setReceiptDate] = useState<string>();
@@ -197,26 +198,6 @@ export function LocationDetail({
     }
   }
 
-  async function archiveLocation() {
-    if (!window.confirm(`Hapus ${location.code} dari lokasi aktif? Operator tidak dapat lagi memakai cart ini. Riwayat penjualan, stok, COGS, dan audit tetap tersimpan.`)) return;
-    if (archiving) return;
-    setArchiving(true);
-    setActionMessage("");
-    try {
-      const { error: archiveError } = await createClient().rpc("archive_location", {
-        p_location_id: location.id,
-      });
-      if (archiveError) {
-        setActionMessage("Cart belum dapat dihapus dari daftar aktif.");
-        return;
-      }
-      onArchived();
-    } catch {
-      setActionMessage("Koneksi terlalu lama. Cart belum diubah.");
-    } finally {
-      setArchiving(false);
-    }
-  }
 
   return (
     <div className={styles.wrap}>
@@ -234,6 +215,7 @@ export function LocationDetail({
             <p>{location.code} · {location.city} · {location.timezone}</p>
           </div>
           <div className={styles.headingActions}>
+            <button type="button" data-ui="compact" className={styles.back} onClick={onEdit}>Edit lokasi</button>
             <span className={styles.state} data-active={location.is_active}>{location.is_active ? "AKTIF" : "BELUM SIAP"}</span>
           </div>
         </div>
@@ -367,8 +349,8 @@ export function LocationDetail({
               laporan dan audit.
             </p>
           </div>
-          <button data-ui="danger" type="button" disabled={archiving} onClick={() => void archiveLocation()}>
-            {archiving ? "Menghapus…" : "Hapus cart"}
+          <button data-ui="danger" type="button" onClick={onArchive}>
+            Hapus lokasi
           </button>
         </section>
       </details>
