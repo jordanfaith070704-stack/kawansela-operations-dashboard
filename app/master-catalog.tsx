@@ -1,4 +1,5 @@
 "use client";
+import { isGulare } from "@/lib/gulare";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -240,7 +241,7 @@ export function MasterCatalog({
       const catalog = await response.json() as {
         items?: Item[]; suppliers?: Supplier[]; recipes?: Recipe[];
       };
-      const nextItems = catalog.items ?? [];
+      const nextItems = (catalog.items ?? []).filter(item => item.id !== '0d76e23f-e4fc-4838-8eba-24cf35b1bc09');
       const nextRecipes = catalog.recipes ?? [];
       setItems(nextItems);
       setSuppliers(catalog.suppliers ?? []);
@@ -579,6 +580,11 @@ export function MasterCatalog({
       Math.abs(cost - baseCost) >= 0.000001
     ) {
       setNotice({ tone: "error", text: "Periksa nama, kode, satuan, dan biaya. Jika memakai liter, isi biaya dalam kelipatan Rp10." });
+      return;
+    }
+    if ((isGulare(name) && (creating || !isGulare(currentItem?.name))) ||
+        (isGulare(currentItem?.name) && (!isGulare(name) || itemDraft.unit !== "g"))) {
+      setNotice({ tone: "error", text: "Gulare dan gula aren adalah bahan yang sama. Gunakan Sirup Gula Aren (Gulare) dalam gram." });
       return;
     }
     const duplicate = items.find((item) => item.id !== editingItemId && item.sku.trim().toUpperCase() === sku);

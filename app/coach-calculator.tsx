@@ -1,4 +1,5 @@
 "use client";
+import { isGulare } from "@/lib/gulare";
 
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -445,7 +446,7 @@ function Editor({
                             });
                           }}
                         >
-                          {units.map((u) => (
+                          {units.filter(u=>!isGulare(line.name)||u==="g"||u===line.unit).map((u) => (
                             <option key={u}>{u}</option>
                           ))}
                         </select>

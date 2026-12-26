@@ -1,4 +1,5 @@
 "use client";
+import { isGulare } from "@/lib/gulare";
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { DrinkPhoto } from "./drink-photo";
@@ -11,7 +12,7 @@ const scale = (item:Item) => item.unit === "pcs" ? 1 : 1000;
 const pack = (item:Item) => item.unit === "ml" ? "liter" : item.unit === "g" ? "kg" : "pcs";
 const factor = (item:Item) => item.name === "Premix Krimer" ? 2 : 1;
 const title = (item:Item) => factor(item) === 2 ? "Krimer bubuk" : item.name;
-const rate = (item:Item,price:number) => price>0 ? money(price*scale(item)*factor(item))+" / "+pack(item) : "Belum diisi";
+const rate = (item:Item,price:number) => price>0 ? money(price*(isGulare(item.name)?1:scale(item))*factor(item))+" / "+(isGulare(item.name)?"g":pack(item)) : "Belum diisi";
 
 type Drink={id:string; name:string; hpp:number|null; price:number};
 function CostsByDrink({locationId,show}:{locationId:string;show:boolean}){

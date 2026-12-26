@@ -1,4 +1,5 @@
 "use client";
+import { isGulare } from "@/lib/gulare";
 
 import { FormEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { ChevronDown, Play } from "lucide-react";
@@ -426,10 +427,10 @@ export function OperatorActions({
   const adjustmentIsWhole = active === "adjust_batch" || wholeUnit(adjustmentItem?.unit ?? "");
   const receiveInLiters = selectedReceiveItem?.operatorStockUnit === "L";
   const wasteInLiters = wasteTarget === "inventory" && selectedWasteItem?.operatorStockUnit === "L";
-  const receiveUnits = entryUnits(selectedReceiveItem?.unit ?? "", { allowPack: true });
+  const receiveUnits = isGulare(selectedReceiveItem?.name) ? entryUnits("g").slice(0,1) : entryUnits(selectedReceiveItem?.unit ?? "", { allowPack: true });
   const receiveInput = receiveInLiters ? litersEntry : receiveUnits.find((unit) => unit.value === receiveEntryUnit) ?? receiveUnits[0];
   const wasteBaseUnit = wasteTarget === "batch" ? "ml" : selectedWasteItem?.unit ?? "";
-  const wasteUnits = entryUnits(wasteBaseUnit, { preparedDrink: wasteTarget === "batch" });
+  const wasteUnits = wasteTarget === "inventory" && isGulare(selectedWasteItem?.name) ? entryUnits("g").slice(0,1) : entryUnits(wasteBaseUnit, { preparedDrink: wasteTarget === "batch" });
   const wasteInput = wasteInLiters ? litersEntry : wasteUnits.find((unit) => unit.value === wasteEntryUnit) ?? wasteUnits[0];
   const receiveConversion = receiveAmount && selectedReceiveItem ? ingredientEntry(selectedReceiveItem, receiveEntryUnit, receiveAmount, receivePackSize) : null;
   const wasteConversion = !wasteAmount ? null : wasteTarget === "batch"

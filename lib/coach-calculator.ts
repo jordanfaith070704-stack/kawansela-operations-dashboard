@@ -1,3 +1,4 @@
+import { isGulare } from "./gulare";
 export const SINGKAWANG_UMK_2026 = 3247387;
 export const UMK_SOURCE =
   "https://jdih.pontianak.go.id/media/peraturan/2025/2025kepgub1355.pdf#page=5";
@@ -154,7 +155,7 @@ export function calculatePlan(plan: Plan) {
 }
 export function ingredient(item?: Item, used?: number): Ingredient {
   const unit = (item?.unit || "").toLowerCase();
-  const purchaseUnit: Unit =
+  const purchaseUnit: Unit = isGulare(item?.name) ? 'g' :
     !item || ["ml", "l", "liter"].includes(unit)
       ? "L"
       : ["g", "gr", "gram", "kg"].includes(unit)
